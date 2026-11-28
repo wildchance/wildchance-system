@@ -125,6 +125,9 @@ async def _start_and_register_webhook():
         print(f"[telegram] command menu not updated: {e}")
 
 
+_owner_sync = {"t": 0.0}
+
+
 async def bot_startup():
     """Register the Telegram webhook (called from main's lifespan handler)."""
     if application is not None:
@@ -167,6 +170,14 @@ async def telegram_webhook(request: Request):
     update = Update.de_json(data, application.bot)
     if update is None:
         return {"ok": True, "skipped": "unparseable update"}
+    try:                                     # no OWNER_CHAT_ID here → re-read the saved ids (≤ once a minute)
+        from handlers import hub_handler as hub
+        import time as _t
+        if not hub.owner_ids() and _t.time() - _owner_sync["t"] > 60:
+            _owner_sync["t"] = _t.time()
+            await hub.sync_owner_ids()
+    except Exception:
+        pass
     try:
         await application.process_update(update)
     except Exception as e:

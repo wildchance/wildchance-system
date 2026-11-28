@@ -67,11 +67,28 @@ def test_ai_loop_feeds_back_and_saves(monkeypatch):
         calls.append(msgs[-1]["content"])
         if len(calls) == 1:
             return '[{"name":"bad","formula":"close.x","idea":"oops"},{"name":"mom","formula":"ret","idea":"m"}]'
-        return 'Sure: [{"name":"rev","formula":"-ret","idea":"fade yesterday"}]'
+        return '```json\n{"signals": [{"name":"rev","formula":"-delta(close, 1) / close","idea":"fade"}]}\n```'
     r = asyncio.new_event_loop().run_until_complete(sl.run("reversion", rounds=2, ask=ask))
-    assert r["ok"] and r["tried"] == 3
+    assert r["ok"] and r["ai_tried"] == 3 and r["tried"] == 3 + len(sl.STARTERS) and r["ai_note"] is None
     assert "REJECTED" in calls[1] and "accepted" in calls[1]        # round 2 got the scores
-    assert {s["formula"] for s in saved["new"]} == {"ret", "-ret"}
+    got = {s["formula"] for s in saved["new"]}
+    assert {"ret", "-ret", "-delta(close, 1) / close"} <= got      # AI ideas + the 1-day-reversal starter
+
+
+def test_starters_alone_when_ai_is_silent(monkeypatch):
+    async def fake_panel():
+        return sl.build_panel(_bars())
+
+    async def fake_save(new, theme):
+        return len(new)
+
+    async def silent(msgs):
+        return None
+    monkeypatch.setattr(sl, "panel", fake_panel)
+    monkeypatch.setattr(sl, "save", fake_save)
+    r = asyncio.new_event_loop().run_until_complete(sl.run("x", ask=silent))
+    assert r["tried"] == len(sl.STARTERS) and r["ai_tried"] == 0 and "no reply" in r["ai_note"]
+    assert any(a["formula"] == "-ret" for a in r["accepted"])     # the planted edge is still found
 
 
 def test_spotter_tilt_and_vote(fields):
