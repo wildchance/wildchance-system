@@ -181,3 +181,53 @@ def test_apply_dsr_demotes_lucky_passes():
     by = {t["formula"]: t for t in tried}
     assert not by["lucky"]["accepted"] and "likely luck" in by["lucky"]["deflated"]
     assert by["real"]["accepted"] and by["real"]["dsr"] >= 0.95
+
+
+def test_worldquant_operators(fields):
+    assert sl.evaluate("decay_linear(ret, 5)", fields)[-1][0] is not None
+    am = sl.evaluate("ts_argmax(close, 5)", fields)[-1]
+    assert all(v is None or 0 <= v <= 1 for v in am)
+    assert sl.evaluate("spow(ret, 2)", fields)[-1][0] is not None
+    sc = sl.evaluate("scale(ret)", fields)[-1]
+    assert abs(sum(abs(v) for v in sc if v is not None) - 1) < 1e-9
+    assert sl.evaluate("ts_cov(ret, ret, 10)", fields)[-1][0] >= 0
+    vw = sl.evaluate("vwap", fields)[-1][0]
+    assert fields["low"][-1][0] <= vw <= fields["high"][-1][0]
+    import pytest
+    with pytest.raises(sl.FormulaError):
+        sl.evaluate("spow(ret, close)", fields)
+
+
+def test_published_libraries_all_evaluate(fields):
+    from services import alpha_library as al
+    assert len(al.WQ101) >= 25 and len(al.ALPHA158) == 9 + 15 * 5
+    vol = [[None if v is None else 1000.0 + j for j, v in enumerate(r)] for r in fields["close"]]
+    f = {**fields, "volume": vol}
+    for x in al.LIBRARIES["alphas"]:
+        sl.evaluate(x["formula"], f)                          # no FormulaError
+
+
+def test_library_mode_runs_without_ai(monkeypatch):
+    async def fake_panel():
+        return sl.build_panel(_bars())
+
+    async def fake_save(new, theme, fields=None):
+        return len(new)
+
+    async def own_count(n):
+        return n
+    monkeypatch.setattr(sl, "panel", fake_panel)
+    monkeypatch.setattr(sl, "save", fake_save)
+    monkeypatch.setattr(sl, "count_trials", own_count)
+
+    async def empty():
+        return []
+    monkeypatch.setattr(sl, "load", empty)
+    asked = []
+
+    async def ask(m):
+        asked.append(m)
+        return None
+    from services import alpha_library as al
+    r = asyncio.new_event_loop().run_until_complete(sl.run("alpha101", ask=ask))
+    assert r["library"] == len(al.WQ101) and r["tried"] == len(al.WQ101) + len(sl.STARTERS) and not asked
