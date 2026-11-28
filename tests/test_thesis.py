@@ -40,3 +40,15 @@ def test_evaluate_marks_scenarios_and_event():
     assert "FOMC in 1 day" in r["event"]
     t = thesis.text(r)
     assert "Best bias now: *SELL*" in t and "council GO" in t
+
+
+def test_owner_ids_fall_back_to_saved_ids(monkeypatch):
+    from handlers import hub_handler as hub
+    monkeypatch.setattr(hub, "OWNER_CHAT_ID", "")
+    monkeypatch.setattr(hub, "_STORED_IDS", {"1992873132"})
+    assert hub.owner_ids() == {"1992873132"}
+    monkeypatch.setattr(hub, "OWNER_CHAT_ID", "'555', 777")
+    assert hub.owner_ids() == {"555", "777"}                 # env wins when set
+    monkeypatch.setenv("RENDER_SERVICE_NAME", "wildchance-system")
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef123")
+    assert hub.server_tag() == "wildchance-system @abcdef1"

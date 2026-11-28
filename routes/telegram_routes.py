@@ -113,6 +113,11 @@ async def _start_and_register_webhook():
     else:
         print("[telegram] WEBHOOK_BASE_URL/RENDER_EXTERNAL_URL not set — "
               "webhook NOT registered (set it so Telegram can reach the bot)")
+    try:                                                 # owner ids: env → DB, or DB → this server
+        from handlers.hub_handler import sync_owner_ids
+        await sync_owner_ids()
+    except Exception as e:
+        print(f"[telegram] owner ids: {e}")
     try:                                                 # refresh the command menu (old list is cached)
         from handlers.hub_handler import register_menu
         await register_menu(application.bot)
