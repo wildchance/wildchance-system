@@ -1095,3 +1095,43 @@ async def checklist_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 HANDLERS["checklist"] = checklist_cmd
 OWNER_COMMANDS += [("checklist", "Routine checklist: system, EA, AI, CME, Spotter, theses, waves (owner)")]
+
+
+def _owner_cmd(fn):
+    async def cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        if not is_owner(update):
+            await _reply(update, denied_text(update))
+            return
+
+        async def go():
+            await update.message.reply_text(await fn(list(context.args or [])))
+        await _guard(update, go)
+    return cmd
+
+
+async def _drift_text(args):
+    from services import drift
+    return (await drift.run(notify=False))["text"]
+
+
+async def _labels_text(args):
+    from services import triple_barrier as tb
+    r = await tb.run()
+    return tb.text(r)
+
+
+async def _vol_text(args):
+    import asyncio
+    from services import regime, signal_lab, vol_regime
+    syms = [args[0].upper()] if args else signal_lab.UNIVERSE
+    regs = await asyncio.gather(*(regime.compute(s) for s in syms), return_exceptions=True)
+    lines = [f"{s}: {vol_regime.line(r.get('vol')) or 'no data'}" for s, r in zip(syms, regs) if isinstance(r, dict)]
+    return "🌊 Volatility regime (stop × / risk × the EA applies)\n" + "\n".join(lines)
+
+
+HANDLERS["drift"] = _owner_cmd(_drift_text)
+HANDLERS["labels"] = _owner_cmd(_labels_text)
+HANDLERS["vol"] = _owner_cmd(_vol_text)
+OWNER_COMMANDS += [("drift", "Agents / Spotter signals that stopped working (owner)"),
+                   ("labels", "Triple-barrier outcome of every EA setup + filter value (owner)"),
+                   ("vol", "Volatility regime + stop/risk multipliers: /vol · /vol XAUUSD (owner)")]

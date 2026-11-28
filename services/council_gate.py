@@ -55,6 +55,13 @@ def quiet_reason(symbol: str, reg: Optional[Dict]) -> Optional[str]:
         return f"too quiet — volatility in the bottom {QUIET_ATR_PCT:.0f}% of the year (TP1 unlikely)"
     if fx and adr is not None and adr < MIN_ADR_PIPS_FX:
         return f"too quiet — {adr:.0f} pips/day average range (< {MIN_ADR_PIPS_FX:.0f}), TP1 unlikely"
+    try:
+        from services import vol_regime
+        v = reg.get("vol")
+        if vol_regime.is_quiet(v):
+            return f"too quiet — volatility LOW ({v['pct']}th pct) and still contracting, TP1 unlikely"
+    except Exception:
+        pass
     return None
 
 
@@ -91,4 +98,5 @@ async def check(symbol: str, side: str, trade_type: str = "intraday", style: Opt
     verdict = "REGIME" if blocked else verdict
     return {"pass": ok, "verdict": verdict, "line": line, "for": cv["for"], "against": cv["against"],
             "risk_pct": (rb or {}).get("risk_pct"), "regime": (rb or {}).get("regime"),
+            "stop_mult": (((rb or {}).get("regime") or {}).get("vol") or {}).get("stop_mult", 1.0),
             "votes": {v["agent"]: v["vote"] for v in cv.get("votes") or []}}

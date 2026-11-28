@@ -52,7 +52,7 @@ def _judge_calendar(d):
 def _judge_journal(d):
     n = d.get("trades", 0)
     return ("✅" if n else "⚠️", f"{n} trades logged · win {d.get('win_rate_pct')}% · BE {d.get('breakeven')}"
-            if n else "no trades yet — install EA v4.69")
+            if n else "no trades yet — install EA v4.70")
 
 
 def _judge_bridge(d):
@@ -350,6 +350,34 @@ async def errors_digest(notify: bool = False):
         out["sent"] = await send(text)
     return out
 
+
+
+@router.get("/drift")
+async def drift_watch(notify: bool = False):
+    """Council agents / Spotter signals that stopped working (alerts only on NEW drift)."""
+    from services import drift
+    return await drift.run(notify=notify)
+
+
+@router.get("/labels")
+async def labels(run: bool = True, notify: bool = False):
+    """Triple-barrier labels for every EA setup: TP1 first / stop first / timed out, + gate value."""
+    from services import triple_barrier as tb
+    r = await tb.run() if run else {"total": len(await tb.cached_labels()),
+                                    "gate_value": tb.gate_value(await tb.cached_labels())}
+    r["text"] = tb.text(r)
+    if notify:
+        from services.owner_notify import send
+        r["sent"] = await send(r["text"])
+    return r
+
+
+@router.get("/vol/{symbol}")
+async def vol(symbol: str):
+    """Volatility regime (cone percentile, EWMA, trend) + the stop / risk multipliers it sets."""
+    from services import regime, vol_regime
+    reg = await regime.compute(symbol)
+    return {"symbol": symbol, "vol": reg.get("vol"), "line": vol_regime.line(reg.get("vol"))}
 
 
 @router.get("/morning")

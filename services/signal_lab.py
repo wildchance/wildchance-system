@@ -676,8 +676,14 @@ async def tilts(force: bool = False) -> Dict[str, Dict]:
     sigs = await load()
     v: Dict[str, Dict] = {}
     if sigs:
+        try:                                              # drift watch: decayed signals sit out
+            from services.drift import decayed_formulas
+            off = await decayed_formulas()
+            sigs = [s for s in sigs if s["formula"] not in off] or sigs[:0]
+        except Exception:
+            pass
         _, syms, fields = await panel()
-        v = tilt_from(sigs, fields, syms)
+        v = tilt_from(sigs, fields, syms) if sigs else {}
     _tilt_cache.update(t=time.time(), v=v)
     return v
 

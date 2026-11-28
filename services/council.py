@@ -390,7 +390,15 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
              vote_elliott(waves, side)]
     votes = apply_scores(votes, scores)
     d = decide(votes)
-    pr = probability(votes, scores)
+    base = BASE_RATE
+    try:                                                  # triple-barrier: what this market really does
+        from services import triple_barrier as tb
+        br = tb.base_rate(await tb.cached_labels(), sym, side)
+        if br:
+            base = br["p"]
+    except Exception:
+        pass
+    pr = probability(votes, scores, base=base)
     cases = max((s.get("n", 0) for s in (scores or {}).values()), default=0)
     d.update(prob=pr["prob"], prob_enforced=cases >= PROB_MIN_CASES)
     if d["verdict"] == "GO" and d["prob_enforced"] and pr["prob"] < MIN_PROB:

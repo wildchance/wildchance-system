@@ -26,7 +26,7 @@
 //|  MetaEditor (F7), run in the Strategy Tester, then a DEMO first.  |
 //+------------------------------------------------------------------+
 #property copyright "WildChance"
-#property version   "4.69"
+#property version   "4.70"
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
@@ -90,6 +90,7 @@ input double   InpFixedSLPips       = 0;      // 0 = structural stop; 10 = owner
 input bool     InpUsePartials       = true;   // false = single TP (matches the sheet's math exactly)
 input int      InpMaxConcurrent     = 2;      // Max open trades for this magic across all charts
 input bool     InpOnePerCluster     = true;   // Max 1 open trade per correlated group (US indices+GER40, metals, JPY crosses...)
+input bool     InpUseAppStopMult    = true;   // Widen/tighten the stop by the app's volatility regime (lot shrinks to keep risk %)
 input double   InpCommissionPerLot  = 0;      // Round-turn commission per 1.00 lot in account currency (raw/ECN accounts), counted in the risk
 input int      InpMaxSpreadPips     = 3;      // Skip entry if spread is wider (pips)
 input ulong    InpMagicNumber       = 408812; // Magic number (use the same one on every chart)
@@ -264,6 +265,7 @@ LivePlan g_tr;
 //+------------------------------------------------------------------+
 string g_token = "";
 bool     g_autoDone = false, g_autoRetried = false;
+double   g_appStopMult = 1.0;          // volatility-regime stop multiplier from the app gate
 datetime g_startT   = 0;
 string   g_autoNote = "";
 datetime g_lastHud = 0;
@@ -1006,6 +1008,10 @@ void ExecuteFilteredSetup(const datetime &time[], const double &high[], const do
       if(g < 0) Print("WildChance: app gate unreachable (",gwhy,") - fail-open, EA filters only");
      }
 
+   // Volatility regime (app): widen the stop in HIGH/EXTREME vol, tighten slightly in LOW.
+   // Lots are sized from this risk distance below, so money at risk stays at the risk %.
+   if(InpUseAppStopMult && g_appStopMult != 1.0 && InpFixedSLPips <= 0)
+     { risk *= g_appStopMult; sl = isBuy ? entry-risk : entry+risk; }
    if(InpFixedSLPips > 0) { risk = InpFixedSLPips * pip; sl = isBuy ? entry-risk : entry+risk; }
    if(InpRandomizeSL) { sl += (isBuy?-1:1) * (1 + MathRand()%3) * pip; risk = MathAbs(entry-sl); }
    // Respect the broker's minimum stop distance
@@ -1603,7 +1609,7 @@ bool PostJson(string path, string body)
 //+------------------------------------------------------------------+
 int AppGate(bool isBuy, double &appRisk, string &reason)
   {
-   appRisk = 0; reason = "";
+   appRisk = 0; reason = ""; g_appStopMult = 1.0;
    string url = InpAppUrl; if(StringSubstr(url, StringLen(url)-1)=="/") url = StringSubstr(url,0,StringLen(url)-1);
    string sym = (InpAppSymbol!="") ? InpAppSymbol : _Symbol;
    url += "/bridge/gate?symbol=" + sym + "&side=" + (isBuy ? "BUY" : "SELL");
@@ -1615,6 +1621,8 @@ int AppGate(bool isBuy, double &appRisk, string &reason)
    if(code != 200) { reason = "HTTP "+IntegerToString(code); return -1; }
    string js = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
    appRisk = JsonNum(js, "risk_pct");
+   double sm = JsonNum(js, "stop_mult");
+   if(sm >= 0.8 && sm <= 1.6) g_appStopMult = sm;        // sanity band; anything else is ignored
    reason  = JsonStr(js, "reason");
    if(StringFind(js, "\"allow\":true") >= 0)  return 1;
    if(StringFind(js, "\"allow\":false") >= 0) return 0;
@@ -1795,7 +1803,7 @@ void SetVal(string key,string text,color clr=clrAqua)
 void UpdateHUD()
   {
    double eq=AccountInfoDouble(ACCOUNT_EQUITY);
-   SetVal("title",(MQLInfoInteger(MQL_DEBUG) ? "DEBUG RUN - attach from Navigator! " : "")+"v4.69 "+g_presetName+" P"+IntegerToString(InpPhase)+"  init "+DoubleToString(g_initialBalance,0),clrWhite);
+   SetVal("title",(MQLInfoInteger(MQL_DEBUG) ? "DEBUG RUN - attach from Navigator! " : "")+"v4.70 "+g_presetName+" P"+IntegerToString(InpPhase)+"  init "+DoubleToString(g_initialBalance,0),clrWhite);
    if(g_minDays > 0)
       SetVal("days", g_minDaysProfitable ?
              IntegerToString(g_profitDays)+"/"+IntegerToString(g_minDays)+" profitable (payout)" :

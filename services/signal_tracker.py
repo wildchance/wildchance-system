@@ -275,9 +275,11 @@ def to_cases(rows: List[Dict]) -> List[Dict]:
         if r.get("source") == "sniper" or not r.get("votes"):
             continue
         if r["hits"]:
-            out.append({"outcome": "held", "votes": r["votes"], "source": f"tracker:{r['source']}", "case_id": r["id"]})
+            out.append({"outcome": "held", "votes": r["votes"], "source": f"tracker:{r['source']}", "case_id": r["id"],
+                        "t": r.get("closed_at")})
         elif r["result"] == "loss":
-            out.append({"outcome": "broke", "votes": r["votes"], "source": f"tracker:{r['source']}", "case_id": r["id"]})
+            out.append({"outcome": "broke", "votes": r["votes"], "source": f"tracker:{r['source']}", "case_id": r["id"],
+                        "t": r.get("closed_at")})
     return out
 
 
