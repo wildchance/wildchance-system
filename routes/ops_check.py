@@ -428,6 +428,13 @@ async def gold_weekly(run: bool = True, notify: bool = True):
     return {**r, "text": gw.text(dict(st or gw.new_state()))}
 
 
+@router.get("/stats")
+async def stats_pack():
+    """Everything needed to judge what works: EA journal, cards, agents, filters, setups, paper engines."""
+    from services import stats_pack
+    return await stats_pack.build()
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""

@@ -1184,3 +1184,12 @@ async def _goldweekly_text(args):
 
 HANDLERS["goldweekly"] = _owner_cmd(_goldweekly_text)
 OWNER_COMMANDS += [("goldweekly", "Gold weekly swing (paper): open trade + record (owner)")]
+
+
+async def _stats_text(args):
+    from services import stats_pack
+    return (await stats_pack.build())["text"]
+
+
+HANDLERS["stats"] = _owner_cmd(_stats_text)
+OWNER_COMMANDS += [("stats", "Journal stats: EA trades, agents, filters, paper engines (owner)")]
