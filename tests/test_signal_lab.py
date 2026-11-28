@@ -62,6 +62,10 @@ def test_ai_loop_feeds_back_and_saves(monkeypatch):
         return len(new)
     monkeypatch.setattr(sl, "panel", fake_panel)
     monkeypatch.setattr(sl, "save", fake_save)
+
+    async def own_count(n):
+        return n
+    monkeypatch.setattr(sl, "count_trials", own_count)
     calls = []
 
     async def ask(msgs):
@@ -87,6 +91,10 @@ def test_starters_alone_when_ai_is_silent(monkeypatch):
         return None
     monkeypatch.setattr(sl, "panel", fake_panel)
     monkeypatch.setattr(sl, "save", fake_save)
+
+    async def own_count(n):
+        return n
+    monkeypatch.setattr(sl, "count_trials", own_count)
     r = asyncio.new_event_loop().run_until_complete(sl.run("x", ask=silent))
     assert r["tried"] == len(sl.STARTERS) and r["ai_tried"] == 0 and "no reply" in r["ai_note"]
     assert any(a["formula"] == "-ret" for a in r["accepted"])     # the planted edge is still found
@@ -151,3 +159,25 @@ def test_same_idea_written_three_ways_counts_once(fields):
     assert [k["formula"] for k in kept] == ["-ret", "ts_return(close, 20)"]
     t = sl.tilt_from(sigs, fields, [f"M{j}" for j in range(12)])
     assert all(v["signals"] <= 2 for v in t.values())                 # 2 distinct ideas, not 4 votes
+
+
+def test_deflated_sharpe_matches_the_skill_table():
+    # E[max SR] under the null ≈ 2.5 × sr_std at 100 trials: an IR exactly there is a coin flip
+    from statistics import NormalDist
+    g = 0.5772156649
+    nd = NormalDist()
+    e_max = (1 - g) * nd.inv_cdf(1 - 1 / 100) + g * nd.inv_cdf(1 - 1 / (100 * 2.718281828))
+    assert 2.4 < e_max < 2.6
+    assert abs(sl.deflated_sharpe(e_max * 0.05, 100, 0.05, 500) - 0.5) < 0.01
+    assert sl.deflated_sharpe(0.30, 100, 0.05, 500) > 0.95          # real edge survives 100 tries
+    assert sl.deflated_sharpe(0.12, 100, 0.05, 500) < 0.80          # "best of 100" noise does not
+
+
+def test_apply_dsr_demotes_lucky_passes():
+    tried = [{"formula": f"f{i}", "in": {"ir": 0.05 * (i % 3), "days": 300}, "accepted": False} for i in range(30)]
+    tried.append({"formula": "lucky", "in": {"ir": 0.13, "days": 300}, "accepted": True, "direction": 1})
+    tried.append({"formula": "real", "in": {"ir": 0.35, "days": 300}, "accepted": True, "direction": 1})
+    sl.apply_dsr(tried, 500)
+    by = {t["formula"]: t for t in tried}
+    assert not by["lucky"]["accepted"] and "likely luck" in by["lucky"]["deflated"]
+    assert by["real"]["accepted"] and by["real"]["dsr"] >= 0.95

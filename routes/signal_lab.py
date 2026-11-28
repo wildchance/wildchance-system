@@ -48,6 +48,8 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
                                   f"out-of-sample IC {abs(a['oos'].get('ic') or 0)})" for a in r.get("added") or [])[:400]
                               if r.get("added") else "\nNothing new — every pass was already in the library (or a duplicate)")
                            + (f"\nRejected as data artifacts: {r['suspect']}" if r.get("suspect") else "")
+                           + (f"\nRejected as likely luck (deflated Sharpe, {r.get('trials_total')} formulas tried so far): "
+                              f"{r['deflated']}" if r.get("deflated") else "")
                            if r.get("ok") else f"🧪 Signal lab failed: {r.get('reason')}")
             except Exception:
                 pass
