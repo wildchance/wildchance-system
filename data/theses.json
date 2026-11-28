@@ -3,16 +3,88 @@
     "since": "2026-11-28",
     "title": "Gold: wave-4 correction (W-X-Y-X-Z) ending — bounce, then the decision at 4084-4200",
     "count": "Wave 3 topped ~5,600. Since then a complex W-X-Y-X-Z correction inside a falling channel. Z = A, B (triangle 4,080-4,240), C in five waves; wave 5 of C reached the W1 -2.5 band / MN +4 median at ~3,490.",
-    "levels": {"floor": 3487, "pivot_low": 4084, "pivot_high": 4200, "line": 4340},
-    "event": {"date": "2026-12-09", "name": "FOMC"},
+    "levels": {
+      "floor": 3487,
+      "pivot_low": 4084,
+      "pivot_high": 4200,
+      "line": 4340
+    },
+    "event": {
+      "date": "2026-12-09",
+      "name": "FOMC"
+    },
     "scenarios": [
-      {"key": "opt2", "side": "SELL", "weight": 0.6,
-       "name": "Option 2 — bounce fails at 4084-4200, final leg to the channel bottom",
-       "targets": [3487, 3021, 2900, 2656]},
-      {"key": "opt1", "side": "BUY", "weight": 0.4,
-       "name": "Option 1 — Z ended at ~3,490, wave 5 up to new highs",
-       "targets": [4340, 4700, 5600]}
+      {
+        "key": "opt2",
+        "side": "SELL",
+        "weight": 0.6,
+        "name": "Option 2 — bounce fails at 4084-4200, final leg to the channel bottom",
+        "targets": [
+          3487,
+          3021,
+          2900,
+          2656
+        ]
+      },
+      {
+        "key": "opt1",
+        "side": "BUY",
+        "weight": 0.4,
+        "name": "Option 1 — Z ended at ~3,490, wave 5 up to new highs",
+        "targets": [
+          4340,
+          4700,
+          5600
+        ]
+      }
     ],
-    "sources": ["owner W1/MN Bollinger map 28-Nov", "Elliott count (Option 1 / Option 2) 28-Nov"]
+    "sources": [
+      "owner W1/MN Bollinger map 28-Nov",
+      "Elliott count (Option 1 / Option 2) 28-Nov"
+    ]
+  },
+  "BTCUSD": {
+    "since": "2026-11-22",
+    "title": "BTC: wave (C) down from the (B) high 87.4k — wave 4 bounce, then wave 5 to ~45-47k",
+    "count": "Cycle top 126k (Oct-25) = wave 5. (A) to 57.7k (Jul-26), (B) W-X-Y to 87.4k (Sep-26). (C) down: waves 1-2 (2 = 75,736 invalidation), wave 3 to 55.1k (21-Nov). Now wave 4 up, then wave 5 down. (C) = 0.618 x (A) = ~45.1k, W1 scout 1.618 ext = ~46.9k; owner BUY zone 45.0-46.3k.",
+    "levels": {
+      "floor": 55100,
+      "pivot_low": 63200,
+      "pivot_high": 65700,
+      "line": 75736.38
+    },
+    "event": {
+      "date": "2026-12-09",
+      "name": "FOMC"
+    },
+    "scenarios": [
+      {
+        "key": "c_down",
+        "side": "SELL",
+        "weight": 0.65,
+        "name": "Wave (C) completes — wave 4 bounce fails at 63.2-65.7k, wave 5 to 46-45k",
+        "targets": [
+          55100,
+          50000,
+          46900,
+          45100
+        ]
+      },
+      {
+        "key": "count_wrong",
+        "side": "BUY",
+        "weight": 0.35,
+        "name": "Above 75,736 the count is wrong — (C) ended at 55.1k, recovery to 81-87k",
+        "targets": [
+          75736,
+          81316,
+          87447
+        ]
+      }
+    ],
+    "sources": [
+      "Elliott 1W+1D count 28-Nov (invalidation 75,736.38)",
+      "owner BTC weekly map 26-Nov"
+    ]
   }
 }

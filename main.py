@@ -424,6 +424,8 @@ from routes.signal_lab import router as signal_lab_router  # noqa: E402
 app.include_router(signal_lab_router)
 from routes.thesis import router as thesis_router  # noqa: E402
 app.include_router(thesis_router)
+from routes.elliott import router as elliott_router  # noqa: E402
+app.include_router(elliott_router)
 
 # Serve the static dashboards (EdgeFinder board at /static/dashboard/edgefinder.html).
 # Guarded so a missing directory never blocks boot.
