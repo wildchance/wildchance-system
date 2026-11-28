@@ -75,3 +75,36 @@ def test_trend_and_atr_helpers_and_text():
     assert gw.trend([100] * 40 + [100 + i for i in range(20)]) == 1
     assert gw.trend([1.0] * 30) == 0 and gw.atr14([1.0] * 13) is None
     assert "Gold weekly swing" in gw.text(gw.new_state())
+
+
+def test_first_run_warms_up_silently(monkeypatch):
+    import asyncio
+    from services import data_store, signal_lab
+    store = {}
+
+    async def get(k):
+        return store.get(k), None
+
+    async def put(k, v):
+        store[k] = v
+    monkeypatch.setattr(data_store, "get", get)
+    monkeypatch.setattr(data_store, "put", put)
+    mon, tue = dt.date(2026, 12, 7), dt.date(2026, 12, 8)
+    bars = _day(mon, [3600] * 48) + _day(tue, [3600, 3602, 3610] + [3590, 3589])
+
+    async def b30(n=400):
+        return bars
+
+    async def daily(sym, n):
+        return [{"d": f"2026-09-{i % 28 + 1:02d}" if i < 28 else f"2026-10-{i % 28 + 1:02d}" if i < 56 else
+                 f"2026-11-{i % 28 + 1:02d}", "high": 3620.0, "low": 3600.0, "close": 3500.0 + i * 2} for i in range(70)]
+    monkeypatch.setattr(gw, "_bars30", b30)
+    monkeypatch.setattr(signal_lab, "_daily", daily)
+    sent = []
+
+    async def send(t):
+        sent.append(t)
+    import services.owner_notify as on
+    monkeypatch.setattr(on, "send", send)
+    r = asyncio.new_event_loop().run_until_complete(gw.run(notify=True))
+    assert r["ok"] and r["events"] == [] and sent == [] and store[gw.KEY]["closed"] == []
