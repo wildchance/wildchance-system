@@ -15,3 +15,12 @@ maths, validation and risk. Copied unmodified from:
 Reviewed 28-Nov-2026: no network calls unless a script is run with `--live` and the user's
 own API key; examples written for crypto/Solana translate to our FX/metals/index markets.
 Not used by the trading server itself — they guide development and research.
+
+## Automation (added 29-Nov-2026)
+- **ml4t/skills** (Apache-2.0): strategy-workflow, production-readiness, live-trading,
+  monitoring-alerting, cost-model, sensitivity-analysis, tearsheet
+- **agiprolabs/claude-trading-skills** (MIT): strategy-framework, signal-classification
+- **WildChance custom**, unlocked by the 10-year roadmap (`/milestones`):
+  incident-response (M0) · regime-router, execution-quality (M2) · ea-port, paper-to-live (M3) ·
+  strategy-portfolio (M4) — on top of thesis-intake, backtest-first, reaudit (M0),
+  weekly-review, pre-session-brief (M1), trade-postmortem (M2)
