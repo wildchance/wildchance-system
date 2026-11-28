@@ -71,8 +71,9 @@ async def _daily(symbol: str, n: int) -> List[Dict]:
     out = []
     for v in (d or {}).get("values") or []:
         try:
+            vol = float(v.get("volume") or 0)
             out.append({"d": str(v["datetime"])[:10], "open": float(v["open"]), "high": float(v["high"]),
-                        "low": float(v["low"]), "close": float(v["close"])})
+                        "low": float(v["low"]), "close": float(v["close"]), "volume": vol if vol > 0 else None})
         except (KeyError, TypeError, ValueError):
             continue
     return sorted({b["d"]: b for b in out}.values(), key=lambda b: b["d"])
@@ -83,11 +84,11 @@ def build_panel(bars: Dict[str, List[Dict]]) -> Tuple[List[str], List[str], Dict
     syms = [s for s in bars if len(bars[s]) >= 60]
     dates = sorted({b["d"] for s in syms for b in bars[s]})
     idx = {d: i for i, d in enumerate(dates)}
-    fields = {f: [[None] * len(syms) for _ in dates] for f in ("open", "high", "low", "close")}
+    fields = {f: [[None] * len(syms) for _ in dates] for f in ("open", "high", "low", "close", "volume")}
     for j, s in enumerate(syms):
         for b in bars[s]:
             for f in fields:
-                fields[f][idx[b["d"]]][j] = b[f]
+                fields[f][idx[b["d"]]][j] = b.get(f)            # volume None where the feed has none (FX)
     return dates, syms, fields
 
 
@@ -243,9 +244,38 @@ _TS1 = {"ts_mean": _mean, "ts_std": _std, "ts_sum": sum, "ts_min": min, "ts_max"
         "ts_rank": _rank_last, "ts_zscore": _z}
 _UNARY = {"abs": abs, "sign": lambda v: (v > 0) - (v < 0), "log": lambda v: math.log(v) if v > 0 else None,
           "sqrt": lambda v: math.sqrt(v) if v >= 0 else None}
-FUNCS = set(_TS1) | set(_UNARY) | {"delay", "delta", "ts_return", "ema", "ts_corr", "rank", "demean", "max", "min"}
-FIELDS = ("open", "high", "low", "close", "ret", "range")
-MAX_NODES = 60
+FUNCS = set(_TS1) | set(_UNARY) | {"delay", "delta", "ts_return", "ema", "ts_corr", "rank", "demean", "max", "min",
+                                   "decay_linear", "ts_argmax", "ts_argmin", "spow", "ts_cov", "scale"}
+FIELDS = ("open", "high", "low", "close", "ret", "returns", "range", "volume", "vwap", "adv20")
+MAX_NODES = 90
+
+
+def _decay(w):
+    """Linearly decaying weights, newest heaviest (WorldQuant decay_linear)."""
+    n = len(w)
+    tot = n * (n + 1) / 2
+    return sum(v * (i + 1) for i, v in enumerate(w)) / tot
+
+
+def _argmax(w):
+    return max(range(len(w)), key=lambda i: w[i]) / (len(w) - 1 or 1)
+
+
+def _argmin(w):
+    return min(range(len(w)), key=lambda i: w[i]) / (len(w) - 1 or 1)
+
+
+def _ts_cov(x: Panel, y: Panel, n: int) -> Panel:
+    T, J = len(x), _cols(x)
+    out: Panel = [[None] * J for _ in range(T)]
+    for j in range(J):
+        cx, cy = [r[j] for r in x], [r[j] for r in y]
+        for t in range(n - 1, T):
+            wx, wy = cx[t - n + 1:t + 1], cy[t - n + 1:t + 1]
+            if None not in wx and None not in wy:
+                mx, my = _mean(wx), _mean(wy)
+                out[t][j] = sum((a - mx) * (b - my) for a, b in zip(wx, wy)) / (n - 1)
+    return out
 
 
 def _window(node) -> int:
@@ -271,7 +301,13 @@ def evaluate(formula: str, fields: Dict[str, Panel]) -> Panel:
     close = fields["close"]
     env = dict(fields)
     env["ret"] = _zip(close, _shift(close, 1), lambda a, b: a / b - 1)
+    env["returns"] = env["ret"]
     env["range"] = _zip(fields["high"], fields["low"], lambda a, b: a - b)
+    vol = fields.get("volume") or [[None] * _cols(close) for _ in close]
+    env["volume"] = vol
+    # daily VWAP is not in daily bars: the typical price (H+L+C)/3 stands in (as in most public ports)
+    env["vwap"] = _zip(_zip(fields["high"], fields["low"], lambda a, b: a + b), close, lambda s, c: (s + c) / 3)
+    env["adv20"] = _ts(vol, 20, _mean)
 
     def ev(n) -> Panel:
         if isinstance(n, ast.Expression):
@@ -327,6 +363,24 @@ def evaluate(formula: str, fields: Dict[str, Panel]) -> Panel:
             if name in ("max", "min"):
                 _arity(name, args, 2)
                 return _zip(ev(args[0]), ev(args[1]), max if name == "max" else min)
+            if name in ("decay_linear", "ts_argmax", "ts_argmin"):
+                _arity(name, args, 2)
+                f = {"decay_linear": _decay, "ts_argmax": _argmax, "ts_argmin": _argmin}[name]
+                return _ts(ev(args[0]), max(2, _window(args[1])), f)
+            if name == "spow":                            # signed power, exponent must be a number
+                _arity(name, args, 2)
+                if not (isinstance(args[1], ast.Constant) and isinstance(args[1].value, (int, float))):
+                    raise FormulaError("spow exponent must be a number")
+                e = float(args[1].value)
+                if not 0 < e <= 5:
+                    raise FormulaError("spow exponent must be 0..5")
+                return _map(ev(args[0]), lambda v: math.copysign(abs(v) ** e, v))
+            if name == "ts_cov":
+                _arity(name, args, 3)
+                return _ts_cov(ev(args[0]), ev(args[1]), max(3, _window(args[2])))
+            if name == "scale":                           # cross-sectional: x / Σ|x|
+                _arity(name, args, 1)
+                return _cs(ev(args[0]), lambda v: [a / (sum(abs(b) for b in v) or 1) for a in v])
         raise FormulaError(f"not allowed: {type(n).__name__}")
 
     return ev(tree)
@@ -491,7 +545,13 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
     tried: List[Dict] = [score(i["formula"], fields) | {"name": i["name"], "idea": i["idea"], "starter": True}
                          for i in STARTERS]
     ai_note = None
-    for rnd in range(max(1, min(rounds, 5))):
+    from services.alpha_library import LIBRARIES
+    lib = LIBRARIES.get(theme.strip().lower().replace(" ", ""))
+    if lib:                                               # published library: score it, no AI rounds
+        tried += [score(i["formula"], fields) | {"name": i["name"], "idea": "published alpha", "library": True}
+                  for i in lib]
+        rounds = 0
+    for rnd in range(max(0 if lib else 1, min(rounds, 5))):
         txt = await ask(msgs)
         if not txt:
             ai_note = "the AI gave no reply (check /lab ai)"
@@ -518,7 +578,8 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
     added = [x for x in library if x["formula"] not in before]
     _tilt_cache.update(t=0.0, v=None)
     return {"ok": True, "theme": theme, "markets": syms, "days": len(dates), "tried": len(tried),
-            "ai_tried": sum(1 for t in tried if not t.get("starter")), "ai_note": ai_note,
+            "ai_tried": sum(1 for t in tried if not t.get("starter") and not t.get("library")), "ai_note": ai_note,
+            "library": len(lib) if lib else 0,
             "accepted": accepted, "saved_total": saved, "added": added,
             "suspect": sum(1 for t in tried if t.get("suspect")),
             "deflated": sum(1 for t in tried if t.get("deflated")), "trials_total": total_trials,

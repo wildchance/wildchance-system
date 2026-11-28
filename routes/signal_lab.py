@@ -40,8 +40,9 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
             try:
                 r = _state["result"] or {}
                 from services.owner_notify import send
-                await send(f"🧪 Signal lab '{theme}': tried {r.get('tried', 0)} ({r.get('ai_tried', 0)} from the AI), "
-                           f"passed {len(r.get('accepted') or [])}, library {r.get('saved_total', 0)} distinct"
+                await send(f"🧪 Signal lab '{theme}': tried {r.get('tried', 0)} "
+                           + (f"({r['library']} published alphas), " if r.get("library") else f"({r.get('ai_tried', 0)} from the AI), ")
+                           + f"passed {len(r.get('accepted') or [])}, library {r.get('saved_total', 0)} distinct"
                            + (f"\n⚠️ {r['ai_note']}" if r.get("ai_note") else "")
                            + (f"\nNew in the library: " + ", ".join(
                                   f"✅ {a.get('name')} ({'inverted, ' if a.get('direction') == -1 else ''}"
