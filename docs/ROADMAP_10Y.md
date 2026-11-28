@@ -6,11 +6,11 @@ next skills and features. Live status: `/milestones` in the bot (`/ops/milestone
 
 | # | Year | Milestone | How it is confirmed | Unlocks |
 |---|------|-----------|---------------------|---------|
-| M0 | 2026 | Foundation — system built, council fail-closed, EA v4.70 on demo | always | thesis-intake, backtest-first, reaudit |
+| M0 | 2026 | Foundation — system built, council fail-closed, EA v4.70 on demo | always | thesis-intake, backtest-first, reaudit, incident-response |
 | M1 | 2026 | Live data flowing — 20 closed EA trades, 50 labelled setups | auto | weekly-review, pre-session-brief |
-| M2 | 2027 | Demo edge proven — 30 EA trades, PF ≥ 1.2, max DD ≤ 6 % | auto | trade-postmortem |
-| M3 | 2027 | Gold weekly swing proven on paper — 30 trades, PF ≥ 1.5 | auto | gold weekly swing → EA live |
-| M4 | 2027 | First prop challenge passed | owner | prop-scaling plan, copier to funded accounts |
+| M2 | 2027 | Demo edge proven — 30 EA trades, PF ≥ 1.2, max DD ≤ 6 % | auto | trade-postmortem, regime-router, execution-quality |
+| M3 | 2027 | Gold weekly swing proven on paper — 30 trades, PF ≥ 1.5 | auto | gold weekly swing → EA live, ea-port, paper-to-live |
+| M4 | 2027 | First prop challenge passed | owner | prop-scaling plan, copier to funded accounts, strategy-portfolio |
 | M5 | 2028 | 12 months funded without a drawdown breach | owner | multi-account copier at scale, risk parity |
 | M6 | 2028 | 50 paying WildChance members | owner | member reports, public verified track record |
 | M7 | 2029 | 3-year verified track record | owner | investor-grade reporting, CME Level-3 data |
