@@ -62,7 +62,7 @@ def test_chain_band_and_underlying_mapping():
     ks = set(ch["strikes"])
     assert all(k < 4100 for k in ks)                              # 20,000 lottery calls dropped
     # JAN27 options (exp 28 Dec) sit on the FEB27 future → shifted onto the front future
-    assert round(3400 * 3649.2 / 3681.7, 1) in ks
+    assert round(3400 * 3651.4 / 3681.7, 1) in ks             # front = DEC26 (NOV26 is in delivery)
     assert ch["put_call_ratio"] is not None and ch["asof"] == "2026-11-23"
 
 

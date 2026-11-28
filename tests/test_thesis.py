@@ -52,3 +52,34 @@ def test_owner_ids_fall_back_to_saved_ids(monkeypatch):
     monkeypatch.setenv("RENDER_SERVICE_NAME", "wildchance-system")
     monkeypatch.setenv("RENDER_GIT_COMMIT", "abcdef123")
     assert hub.server_tag() == "wildchance-system @abcdef1"
+
+
+def test_gold_front_future_skips_the_delivery_month():
+    import datetime as _dt
+    from services import cme_bulletin as cb
+    futs = {"NOV26": 3534.7, "DEC26": 3639.6, "JAN27": 3655.3, "FEB27": 3668.5}
+    rows = [{"product": "OG", "type": "CALL", "month": "JAN27", "strike": 3650.0, "oi": 100}]
+    exp = {("OG", "CALL", "JAN27"): _dt.date(2026, 12, 23)}
+    ch = cb.build_chain(rows, exp, futs, _dt.date(2026, 11, 27))
+    assert ch["spot"] == 3639.6                                   # DEC26, not the dead NOV26
+    assert cb.build_chain(rows, exp, futs, _dt.date(2026, 12, 4)).get("spot") == 3668.5   # Dec in delivery → FEB27
+
+
+def test_server_without_owner_id_does_not_steal_the_webhook(monkeypatch):
+    import asyncio
+    from routes import telegram_routes as tr
+
+    class Bot:
+        def __init__(self, cur):
+            self.cur = cur
+
+        async def get_webhook_info(self):
+            return type("I", (), {"url": self.cur})()
+    run = asyncio.new_event_loop().run_until_complete
+    monkeypatch.setattr(tr, "PINNED_WEBHOOK", "")
+    monkeypatch.delenv("OWNER_CHAT_ID", raising=False)
+    main = "https://wildchance-system.onrender.com/telegram/webhook"
+    assert not run(tr.may_claim_webhook(Bot(main), "https://stray.onrender.com/telegram/webhook"))
+    assert run(tr.may_claim_webhook(Bot(""), "https://stray.onrender.com/telegram/webhook"))      # nobody has it
+    monkeypatch.setenv("OWNER_CHAT_ID", "1992873132")
+    assert run(tr.may_claim_webhook(Bot("https://stray.onrender.com/telegram/webhook"), main))   # main reclaims

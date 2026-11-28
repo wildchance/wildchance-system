@@ -158,8 +158,10 @@ def build_chain(opt_rows: List[Dict], expiries: Dict, futures: Dict[str, float],
     if not futures:
         return {}
     front_lab = min(futures, key=lambda l: (2000 + int(l[3:]), MONTHS[l[:3]]))
+    # front = the first ACTIVE gold month (Feb/Apr/Jun/Aug/Oct/Dec) strictly after the bulletin's
+    # month: the current month is in delivery (e.g. NOV26 on 27-Nov: 0 OI, a stale UNCH price)
     live = [(l, v) for l, v in futures.items()
-            if (dt.date(2000 + int(l[3:]), MONTHS[l[:3]], 1) >= asof.replace(day=1))]
+            if MONTHS[l[:3]] in GOLD_FUT_MONTHS and dt.date(2000 + int(l[3:]), MONTHS[l[:3]], 1) > asof.replace(day=1)]
     front = sorted(live, key=lambda x: (int(x[0][3:]), MONTHS[x[0][:3]]))[0][1] if live else futures[front_lab]
     strikes: Dict[float, Dict] = {}
     used, calls, puts = set(), 0, 0
