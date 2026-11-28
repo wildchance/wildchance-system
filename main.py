@@ -198,8 +198,18 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             import logging
             logging.getLogger("uvicorn.error").warning("bot_startup skipped: %s", e)
+    try:                                   # BTC Level-3 order flow (Bitstamp public feed)
+        from services import orderflow_l3
+        orderflow_l3.start()
+    except Exception as e:
+        _lg.warning("L3 order flow not started (%s)", e)
     yield
     # --- shutdown ---
+    try:
+        from services import orderflow_l3
+        await orderflow_l3.stop()
+    except Exception:
+        pass
     if _TELEGRAM_BOT_OK:
         try:
             await _bot_shutdown()

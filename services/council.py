@@ -165,6 +165,13 @@ def vote_elliott(r: Optional[Dict], side: str) -> Dict:
     return _v("elliott", v, why)
 
 
+def vote_orderflow(r: Optional[Dict], side: str) -> Dict:
+    """BTC Level-3 order flow (Bitstamp): taker aggression, depth, absorption, spoof-adjusted."""
+    from services.orderflow_l3 import vote
+    v, why = vote(r, side)
+    return _v("orderflow", v, why)
+
+
 def vote_spotter(t: Optional[Dict], side: str) -> Dict:
     """Spotter (signal lab): AI-found signals that passed in- AND out-of-sample rank-IC tests.
     Strong same-side tilt → FOR, strong opposite tilt → AGAINST, otherwise abstain."""
@@ -388,6 +395,12 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
              vote_plan(plans, side, price, tol),
              vote_mirofish(mf, side), vote_fundamentals(edge, side), vote_spotter(spot, side),
              vote_elliott(waves, side)]
+    if sym.startswith("BTC"):                             # Level-3 order flow exists for BTC only
+        try:
+            from services import orderflow_l3
+            votes.append(vote_orderflow(orderflow_l3.status(), side))
+        except Exception:
+            pass
     votes = apply_scores(votes, scores)
     d = decide(votes)
     base = BASE_RATE
