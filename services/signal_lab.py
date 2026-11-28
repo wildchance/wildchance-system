@@ -38,6 +38,9 @@ UNIVERSE = [s.strip() for s in str(config(
 DAYS = int(config("SIGNAL_LAB_DAYS", default="500"))
 MIN_IC = float(config("SIGNAL_LAB_MIN_IC", default="0.03"))
 MIN_T = float(config("SIGNAL_LAB_MIN_T", default="2.0"))
+# A daily cross-market rank IC above ~0.15 is not a real edge — it is a data artifact (bars from
+# different sources closing at different times, stale closes). Such signals are rejected.
+MAX_IC = float(config("SIGNAL_LAB_MAX_IC", default="0.15"))
 SPOT_TILT = float(config("SPOTTER_MIN_TILT", default="0.34"))   # |tilt| needed for the Spotter to vote
 KEY = "signal_lab"
 MAX_SIGNALS = 30
@@ -385,6 +388,9 @@ def judge(r: Dict) -> Tuple[bool, int]:
     if ins.get("ic") is None or oos.get("ic") is None or ins.get("t") is None:
         return False, 0
     d = 1 if ins["ic"] > 0 else -1
+    if max(abs(ins["ic"]), abs(oos["ic"])) > MAX_IC:
+        r["suspect"] = f"IC above {MAX_IC} — too good to be real, likely a data artifact"
+        return False, 0
     ok = abs(ins["ic"]) >= MIN_IC and abs(ins["t"]) >= MIN_T and oos["ic"] * d >= MIN_IC / 2
     return ok, d if ok else 0
 
@@ -447,6 +453,8 @@ def _feedback(results: List[Dict]) -> str:
     for r in results:
         if r.get("error"):
             lines.append(f"- {r['formula']} → REJECTED: {r['error']}")
+        elif r.get("suspect"):
+            lines.append(f"- {r['formula']} → REJECTED: {r['suspect']}")
         else:
             lines.append(f"- {r['formula']} → in-sample IC {r['in']['ic']} (t {r['in']['t']}), "
                          f"out-of-sample IC {r['oos']['ic']}{' ✅ accepted' if r['accepted'] else ''}")
@@ -459,8 +467,8 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
     if ask is None:
         from services import ai_sentiment as ai
 
-        async def ask(msgs):
-            return await ai.ask_model(msgs, role="deep")
+        async def ask(msgs):                    # big reasoning models first, the fast chain as back-up
+            return await ai.ask_model(msgs, role="deep") or await ai.ask_model(msgs, role="fast")
     dates, syms, fields = await panel()
     if len(syms) < MIN_CROSS or len(dates) < 120:
         return {"ok": False, "reason": f"not enough data ({len(syms)} markets, {len(dates)} days)"}
@@ -498,9 +506,11 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
 
 
 async def load() -> List[Dict]:
+    """Saved signals, minus any that fail today's sanity cap (older runs had none)."""
     from services import data_store
     v, _ = await data_store.get(KEY)
-    return list(v or [])
+    return [s for s in (v or []) if max(abs((s.get("in") or {}).get("ic") or 0),
+                                        abs((s.get("oos") or {}).get("ic") or 0)) <= MAX_IC]
 
 
 async def save(new: List[Dict], theme: str) -> int:

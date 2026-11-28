@@ -153,3 +153,36 @@ def test_live_model_list_drops_unserved_names_and_adds_discovered(monkeypatch):
     assert "qwen/qwen3-32b" in m and not any("embed" in x or "guard" in x for x in m)
     monkeypatch.setattr(ai, "_avail", {"t": 0.0, "ids": []})          # list unknown → chains as-is
     assert ai.models_for("fast")[0] == "gone/model"
+
+
+def test_slow_model_timeout_tries_next_without_global_cooldown(monkeypatch):
+    seen = []
+
+    class C:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, *a, **k):
+            raise httpx.ConnectError("no list")
+
+        async def post(self, url, headers=None, json=None):
+            seen.append(json["model"])
+            if json["model"] == "big/slow":
+                raise httpx.ReadTimeout("slow")
+            return _Resp(200, {"choices": [{"message": {"content": "[]"}}]})
+    monkeypatch.setattr(httpx, "AsyncClient", C)
+    monkeypatch.setattr(ai, "NVIDIA_API_KEY", "k")
+    monkeypatch.setattr(ai, "NVIDIA_MODEL_SET", False)
+    monkeypatch.setattr(ai, "MODEL_CHAINS", {"fast": [], "deep": ["big/slow", "big/ok"]})
+    monkeypatch.setattr(ai, "FALLBACK_MODELS", [])
+    monkeypatch.setattr(ai, "_down_until", {"t": 0.0})
+    monkeypatch.setattr(ai, "_dead", {})
+    monkeypatch.setattr(ai, "_avail", {"t": 0.0, "ids": []})
+    assert run(ai.ask_model([{"role": "user", "content": "x"}], role="deep")) == "[]"
+    assert seen == ["big/slow", "big/ok"] and ai._down_until["t"] == 0.0
