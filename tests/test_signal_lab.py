@@ -8,13 +8,13 @@ from services import signal_lab as sl
 
 
 def _bars(n_mk=12, days=320, seed=7):
-    """Mean-reverting markets: tomorrow's return ≈ −0.5 × today's + noise."""
+    """Mean-reverting markets: tomorrow's return ≈ −0.12 × today's + noise (a realistic edge)."""
     rnd = random.Random(seed)
     bars = {}
     for j in range(n_mk):
         px, prev, rows = 100.0 + j, 0.0, []
         for d in range(days):
-            r = -0.5 * prev + rnd.gauss(0, 0.01)
+            r = -0.12 * prev + rnd.gauss(0, 0.01)
             px *= 1 + r
             prev = r
             rows.append({"d": f"2025-{1 + d // 28:02d}-{1 + d % 28:02d}" if d < 336 else str(d),
@@ -109,3 +109,10 @@ def test_lab_text_summarises_run_signals_and_lean():
                  {"running": False, "theme": "mr", "result": {"ok": True, "tried": 10, "accepted": sigs}})
     assert "tried 10, accepted 1" in t and "-ret" in t and "XAUUSD BUY +0.60" in t and "EURUSD" not in t
     assert "/lab run" in t
+
+
+def test_too_good_to_be_true_ic_is_rejected():
+    r = {"in": {"ic": 0.31, "t": 9.0}, "oos": {"ic": 0.29, "t": 5.0}}
+    assert sl.judge(r) == (False, 0) and "artifact" in r["suspect"]
+    ok = {"in": {"ic": 0.06, "t": 3.0}, "oos": {"ic": 0.05, "t": 2.0}}
+    assert sl.judge(ok) == (True, 1)

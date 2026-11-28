@@ -128,6 +128,7 @@ MODEL_CHAINS = {
 }
 _dead: Dict[str, float] = {}                 # model → retry after (retired / not on this account)
 DEAD_MODEL_S = 24 * 3600
+DEEP_TIMEOUT_S = float(config("NVIDIA_DEEP_TIMEOUT_S", default="120"))   # big reasoning models are slow
 LAST = {"ok": None, "status": None, "error": None, "model": None, "t": 0.0}
 _down_until = {"t": 0.0}
 
@@ -224,10 +225,13 @@ async def ask_model(messages: List[Dict], role: str = "fast") -> Optional[str]:
         tried.append(model)
         t0 = _t.time()
         try:
-            async with httpx.AsyncClient(timeout=25) as c:
+            async with httpx.AsyncClient(timeout=25 if role == "fast" else DEEP_TIMEOUT_S) as c:
                 r = await c.post(NVIDIA_URL, headers={"Authorization": f"Bearer {NVIDIA_API_KEY}"},
                                  json={"model": model, "messages": messages,
                                        "temperature": 0.1, "max_tokens": 300 if role == "fast" else 3000})
+        except httpx.TimeoutException as e:            # a slow model is not an outage: try the next one
+            last_err = f"timeout on {model}: {type(e).__name__}"
+            continue
         except Exception as e:
             _note(False, "network", f"{type(e).__name__}: {e}", model)
             _down_until["t"] = _t.time() + TRANSIENT_COOLDOWN_S
