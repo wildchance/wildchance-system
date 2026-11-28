@@ -1050,3 +1050,31 @@ async def thesis_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 HANDLERS["thesis"] = thesis_cmd
 OWNER_COMMANDS += [("thesis", "Owner thesis vs live price → best bias: /thesis XAUUSD (owner)")]
+
+
+async def waves_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Owner: /waves [symbol] — automatic Elliott read (W1 + D1); no symbol = all 15 markets."""
+    if not is_owner(update):
+        await _reply(update, denied_text(update))
+        return
+    sym = (context.args[0] if context.args else "").upper()
+
+    async def go():
+        import asyncio
+        from services import elliott, signal_lab
+        if sym and sym != "ALL":
+            r = await elliott.for_symbol(sym)
+            g = (r.get("D1") or {}).get("grid") or {}
+            fib = " · ".join(f"{k} {v:,.5g}" for k, v in g.items())
+            await update.message.reply_text(elliott.line(r) + (f"\nD1 Fib grid: {fib}" if fib else "")
+                                            + "\nConfluence only — trades still need a trigger + council GO.")
+            return
+        res = await asyncio.gather(*(elliott.for_symbol(s) for s in signal_lab.UNIVERSE), return_exceptions=True)
+        lines = [elliott.line(r) for r in res if isinstance(r, dict)]
+        await update.message.reply_text("🌊 Elliott scout (W1 | D1)\n" + "\n".join(lines)
+                                        + "\n🟢/🔴 = larger-wave bias · ✅ = W1 and D1 aligned")
+    await _guard(update, go)
+
+
+HANDLERS["waves"] = waves_cmd
+OWNER_COMMANDS += [("waves", "Elliott wave scout: /waves (all) · /waves BTCUSD (owner)")]

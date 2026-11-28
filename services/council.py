@@ -158,6 +158,13 @@ def vote_vix(vix: Optional[Dict], symbol: str, side: str) -> Dict:
     return _v("vix", 1 if side == risk_on else 0, f"VIX {lvl:.1f} calm → risk-on")
 
 
+def vote_elliott(r: Optional[Dict], side: str) -> Dict:
+    """Elliott scout (D1 + W1 wave reads): rides with the larger wave, against it only when both agree."""
+    from services.elliott import vote
+    v, why = vote(r, side)
+    return _v("elliott", v, why)
+
+
 def vote_spotter(t: Optional[Dict], side: str) -> Dict:
     """Spotter (signal lab): AI-found signals that passed in- AND out-of-sample rank-IC tests.
     Strong same-side tilt → FOR, strong opposite tilt → AGAINST, otherwise abstain."""
@@ -363,10 +370,15 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
         edge = await edge_v2.score_for(symbol)
     except Exception:
         pass
-    spot = None
+    spot = waves = None
     try:
         from services import signal_lab
         spot = await signal_lab.spotter(symbol)
+    except Exception:
+        pass
+    try:
+        from services import elliott
+        waves = await elliott.for_symbol(symbol)
     except Exception:
         pass
     votes = [vote_cot(cot_row, side), vote_sentiment(sent, side), vote_weekly(wk, side),
@@ -374,7 +386,8 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
              vote_news(news, side), vote_base_rates((yearly or {}).get("history"), side, trade_type),
              vote_vix(vix, symbol, side), vote_seasonal(symbol, side),
              vote_plan(plans, side, price, tol),
-             vote_mirofish(mf, side), vote_fundamentals(edge, side), vote_spotter(spot, side)]
+             vote_mirofish(mf, side), vote_fundamentals(edge, side), vote_spotter(spot, side),
+             vote_elliott(waves, side)]
     votes = apply_scores(votes, scores)
     d = decide(votes)
     pr = probability(votes, scores)
