@@ -204,6 +204,10 @@ async def run(now: Optional[dt.datetime] = None) -> Dict:
             if w:
                 theses.append(f"   📏 {sym} week {w['used_pct']}% used · ↑{range_map.fmt(w['up_reach'])} "
                               f"↓{range_map.fmt(w['down_reach'])} · {rm['profile']['name']}")
+            asia = await range_map.asia_for(sym)
+            if asia:
+                theses.append(f"   🌏 {sym} Asia {asia['bucket']} day: ±1 SD {asia['odds'][1]}% · ±2 SD {asia['odds'][2]}% · "
+                              f"±3 SD {asia['odds'][3]}%")
     except Exception:
         pass
     return {"checks": checks, "theses": theses, "waves": waves,

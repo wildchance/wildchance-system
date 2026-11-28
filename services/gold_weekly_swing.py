@@ -89,6 +89,11 @@ def step(st: Dict, bar: Dict, day_open: float, atr: Optional[float], tr: int) ->
             ev.append(_close(st, bar["close"], f"{EXIT_BARS} closes through the weekly VWAP {vwap:,.2f}", t))
         elif t.weekday() == 4 and (t + dt.timedelta(minutes=30)).hour >= FRIDAY_CLOSE_H:
             ev.append(_close(st, bar["close"], "Friday close", t))
+        else:
+            add = _reentry(pos, bar, atr)
+            if add:
+                ev.append({"type": "add", "side": s, "price": add, "entry": pos["entry"], "t": t.isoformat(),
+                           "zone": pos["add_zone"]})
         return ev
     if atr is None or not tr:
         return ev
@@ -106,11 +111,45 @@ def step(st: Dict, bar: Dict, day_open: float, atr: Optional[float], tr: int) ->
     return ev
 
 
+ADD_MIN_ATR = 0.5                       # the move since entry must be ≥ 0.5 × ATR before a re-entry
+ADD_ZONE = (0.5, 0.618)                 # Fibonacci pullback of the move since entry
+
+
+def _reentry(pos: Dict, bar: Dict, atr: Optional[float]) -> Optional[float]:
+    """Backtested 29-Nov (gold, 1 y): adding once at the 50–61.8 % pullback of the move since entry
+    made 16 adds · 56 % win · +0.88 %/add · PF 3.79 (research script); replayed through THIS engine
+    18 adds · 50 % win · +0.60 %/add · PF 2.44 vs the base +0.56 % · PF 2.41 (the research script let a bar
+    that made the high AND dipped count — not orderable, so the engine builds the zone from the prior
+    extreme). Same edge as the base trade: a way to add size, not a better trade. One add per trade;
+    it exits with the main trade. Returns the add price, or None."""
+    s = pos["side"]
+    ext = pos.get("ext", pos["entry"])                    # extreme BEFORE this bar: a bar that makes
+    pos["ext"] = max(ext, bar["high"]) if s > 0 else min(ext, bar["low"])   # the high AND dips cannot be ordered
+    if pos.get("added") or not atr:
+        return None
+    swing = abs(ext - pos["entry"])
+    if swing < ADD_MIN_ATR * atr:
+        return None
+    lo, hi = ((ext - ADD_ZONE[1] * swing, ext - ADD_ZONE[0] * swing) if s > 0 else
+              (ext + ADD_ZONE[0] * swing, ext + ADD_ZONE[1] * swing))
+    if bar["low"] <= hi and bar["high"] >= lo:
+        pos["added"] = round(hi if s > 0 else lo, 2)
+        pos["add_zone"] = [round(lo, 2), round(hi, 2)]
+        return pos["added"]
+    return None
+
+
 def _close(st: Dict, px: float, why: str, t: dt.datetime) -> Dict:
     p = st["pos"]
     pnl = p["side"] * (px - p["entry"]) / p["entry"] - COST
     rec = {"type": "close", "side": p["side"], "entry": p["entry"], "exit": px, "pnl_pct": round(100 * pnl, 3),
            "opened": p["t"], "closed": t.isoformat(), "why": why}
+    if p.get("added"):                                     # the add-on exits with the main trade
+        add_pnl = p["side"] * (px - p["added"]) / p["added"] - COST
+        rec["add"] = {"price": p["added"], "pnl_pct": round(100 * add_pnl, 3)}
+        st.setdefault("adds", []).append({"price": p["added"], "exit": px, "pnl_pct": round(100 * add_pnl, 3),
+                                          "closed": t.isoformat()})
+        st["adds"] = st["adds"][-500:]
     st["closed"].append(rec)
     st["closed"] = st["closed"][-500:]
     st["pos"] = None
@@ -137,14 +176,14 @@ def record(closed: List[Dict]) -> Dict:
 
 
 # ── live (every 30 min, weekdays) ─────────────────────────────────────────────────
-async def _bars30(n: int = 400) -> List[Dict]:
+async def _bars30(n: int = 400, symbol: str = SYMBOL) -> List[Dict]:
     """Completed 30-min bars, oldest first: EA M15 bars rolled up, else the free pool."""
     out: List[Dict] = []
     try:
         from database.db import AsyncSessionLocal
         from services import broker_feed
         async with AsyncSessionLocal() as db:
-            rows = await broker_feed.recent(db, SYMBOL, "M15", 2 * n)
+            rows = await broker_feed.recent(db, symbol, "M15", 2 * n)
         agg: Dict[int, Dict] = {}
         for r in sorted(rows, key=lambda r: r.ts):
             ts = r.ts if r.ts.tzinfo else r.ts.replace(tzinfo=dt.timezone.utc)
@@ -162,7 +201,7 @@ async def _bars30(n: int = 400) -> List[Dict]:
     if len(out) < 48:
         try:
             from services.price_pool import alt_values
-            d = await alt_values(SYMBOL, "30min", n, "UTC")
+            d = await alt_values(symbol, "30min", n, "UTC")
             out = []
             for v in reversed((d or {}).get("values") or []):
                 t = dt.datetime.fromisoformat(str(v["datetime"])).replace(tzinfo=dt.timezone.utc)
@@ -197,7 +236,7 @@ async def run(notify: bool = True) -> Dict:
                        trend([x["close"] for x in hist]))
         st["last_bar"] = ts
     if warmup:                                             # history is not the live paper record
-        st["closed"], events = [], []
+        st["closed"], st["adds"], events = [], [], []
         if st.get("pos"):
             st["pos"]["found_on_start"] = True
     await data_store.put(KEY, st)
@@ -209,6 +248,11 @@ async def run(notify: bool = True) -> Dict:
 
 
 def card(e: Dict, st: Dict) -> str:
+    if e["type"] == "add":
+        return (f"🟡 Gold weekly swing (paper) RE-ENTRY {'LONG' if e['side'] > 0 else 'SHORT'} @ {e['price']:,.2f}\n"
+                f"Pullback into the 50–61.8 % zone ({e['zone'][0]:,.2f}–{e['zone'][1]:,.2f}) of the move since entry "
+                f"{e['entry']:,.2f} · exits with the main trade (weekly VWAP / Friday close)\n"
+                f"Paper add-on — engine replay: 18 adds · 50 % win · +0.60 % avg · PF 2.44")
     if e["type"] == "open":
         side = "🔺 LONG" if e["side"] > 0 else "🔻 SHORT"
         mp = ", ".join(f"{x:,.2f}" for x in box_map(e.get("box"), e["side"])) or "—"
@@ -236,5 +280,8 @@ def text(st: Dict) -> str:
         lines.append("No open trade" + (f" · Monday box {st['box'][1]:,.2f}–{st['box'][0]:,.2f}" if st.get("box") else ""))
     lines.append(f"Record: {rec.get('n', 0)} trades" + (f" · {rec['win_pct']}% win · avg {rec['avg_pct']:+}% · "
                                                         f"total {rec['total_pct']:+}% · PF {rec['pf']}" if rec.get("n") else ""))
+    ad = record(st.get("adds") or [])
+    lines.append(f"Re-entries: {ad.get('n', 0)}" + (f" · {ad['win_pct']}% win · avg {ad['avg_pct']:+}% · PF {ad['pf']}"
+                                                    if ad.get("n") else "") + " (replay 18 · 50 % · +0.60 % · PF 2.44)")
     lines.append("Replay of this engine on 1 y of gold: 29 trades · 55 % win · +0.56 %/trade · PF 2.41")
     return "\n".join(lines)

@@ -108,3 +108,20 @@ def test_first_run_warms_up_silently(monkeypatch):
     monkeypatch.setattr(on, "send", send)
     r = asyncio.new_event_loop().run_until_complete(gw.run(notify=True))
     assert r["ok"] and r["events"] == [] and sent == [] and store[gw.KEY]["closed"] == []
+
+
+def test_reentry_at_the_fib_pullback_exits_with_the_trade():
+    st = gw.new_state()
+    mon, tue = dt.date(2026, 12, 7), dt.date(2026, 12, 8)
+    for b in _day(mon, [3600] * 48):
+        gw.step(st, b, 3600, 20, 1)
+    st["pos"] = {"side": 1, "entry": 3600.0, "t": "x", "vwap": 3550, "top": 0, "bottom": 0, "box": None}
+    ev = gw.step(st, _bar(tue, 9, 0, 3600, 3640, 3600, 3638), 3600, 20, 1)        # move +40 ≥ 0.5×ATR
+    assert ev == []
+    ev = gw.step(st, _bar(tue, 9, 30, 3638, 3639, 3617, 3620), 3600, 20, 1)       # pullback into 50–61.8 %
+    assert ev and ev[0]["type"] == "add" and ev[0]["price"] == 3620.0 and ev[0]["zone"] == [3615.28, 3620.0]
+    assert gw.step(st, _bar(tue, 10, 0, 3620, 3622, 3616, 3618), 3600, 20, 1) == []   # one add per trade
+    fri = dt.date(2026, 12, 11)
+    close = gw.step(st, _bar(fri, 15, 30, 3660, 3661, 3659, 3660), 3600, 20, 1)
+    assert close[0]["add"]["price"] == 3620.0 and close[0]["add"]["pnl_pct"] > 0
+    assert gw.record(st["adds"])["n"] == 1 and "Re-entries: 1" in gw.text(st)
