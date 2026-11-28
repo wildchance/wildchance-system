@@ -1153,3 +1153,24 @@ async def _range_text(args):
 
 HANDLERS["range"] = _owner_cmd(_range_text)
 OWNER_COMMANDS += [("range", "Range map: expected reach D/W/M/Y + weekly profile: /range XAUUSD (owner)")]
+
+
+async def _ou_text(args):
+    import asyncio
+    from services import ou, signal_lab
+    syms = [args[0].upper()] if args else signal_lab.UNIVERSE
+    fits = await asyncio.gather(*(ou.for_symbol(s) for s in syms), return_exceptions=True)
+    return "🧲 Ornstein–Uhlenbeck (90 d, log price)\n" + "\n".join(
+        ou.line(s, f if isinstance(f, dict) else None) for s, f in zip(syms, fits)) + \
+        "\n🧲 reverting = fades valid · 〰️ weak · 🚀 trending = don't fade"
+
+
+async def _pairs_text(args):
+    from services import ou
+    return ou.pairs_text(await ou.scan_pairs())
+
+
+HANDLERS["ou"] = _owner_cmd(_ou_text)
+HANDLERS["pairs"] = _owner_cmd(_pairs_text)
+OWNER_COMMANDS += [("ou", "Mean reversion (OU) per market: half-life, mean, z (owner)"),
+                   ("pairs", "Gold/silver, EUR/GBP, S&P/Nasdaq spread setups (owner)")]

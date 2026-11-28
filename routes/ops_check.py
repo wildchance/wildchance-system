@@ -396,6 +396,29 @@ async def range_view(symbol: str, force: bool = False):
     return {**r, "text": range_map.text(r)}
 
 
+@router.get("/ou/{symbol}")
+async def ou_view(symbol: str):
+    """Ornstein–Uhlenbeck fit: reverting / weak / trending, half-life, mean, z, ±2σ bands."""
+    from services import ou
+    f = await ou.for_symbol(symbol)
+    return {"symbol": symbol, "fit": f, "line": ou.line(symbol.upper(), f)}
+
+
+@router.get("/pairs")
+async def pairs(notify: bool = False):
+    """Gold/silver, EUR/GBP, S&P/Nasdaq spreads: cointegration + OU z-score setups.
+    notify=true sends the owner a card only when a pair has an entry signal."""
+    from services import ou
+    rows = await ou.scan_pairs()
+    text = ou.pairs_text(rows)
+    out = {"pairs": [{**r, "fit": {k: v for k, v in (r["fit"] or {}).items() if k not in ("mu", "sigma_eq")}}
+                     for r in rows], "text": text}
+    if notify and any(r["signal"]["action"] in ("BUY spread", "SELL spread") for r in rows):
+        from services.owner_notify import send
+        out["sent"] = await send(text)
+    return out
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""

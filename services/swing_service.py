@@ -115,6 +115,21 @@ async def analyze(symbol: str, with_cbdr: bool = True) -> Dict:
                                      "low": box["low"]}
         except Exception:
             pass
+    if setup.get("status") in ("ENTRY", "LIMIT", "WATCH") and setup.get("side"):
+        try:                                # Ornstein–Uhlenbeck: only fade a market that reverts
+            from services import ou
+            f = ou.fit_prices([b[4] for b in d1])
+            ok, note = ou.fade_gate(f, setup["side"])
+            setup["ou"] = {k: f[k] for k in ("state", "half_life", "t", "z", "mean")} if f and f.get("z") is not None \
+                else ({"state": f["state"]} if f else None)
+            setup.setdefault("notes", []).append(note)
+            if not ok and setup["status"] in ("ENTRY", "LIMIT"):
+                setup["status"] = "WATCH"
+                setup.setdefault("blockers", []).append(note)
+            elif ok and f and f.get("half_life"):
+                setup["time_stop_days"] = round(2 * f["half_life"])
+        except Exception:
+            pass
     setup = apply_bias(setup, macro_bias().get(display(symbol)))
     try:                                    # cached AI sentiment as context (no API call here)
         from services.market_sentiment import read
