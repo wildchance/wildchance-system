@@ -31,12 +31,20 @@ from typing import Dict, List, Optional, Tuple
 
 PERIODS = {"D": 1, "W": 5, "M": 21, "Y": 252}
 EXHAUSTED = 0.95                 # ≥ 95 % of the expected weekly range used in that direction
+TOL_X = 0.10                     # equal-lows / retest tolerance = 10 % of the expected weekly range
 
 
 # ── bars → periods ────────────────────────────────────────────────────────────────
 def _date(b: Dict) -> dt.date:
     d = dt.date.fromisoformat(str(b["d"])[:10])
     return d + dt.timedelta(days=1) if d.weekday() == 6 else d      # Sunday session → Monday
+
+
+def wd(b: Dict) -> int:
+    """Profile day: Mon 0 … Fri 4. Crypto trades 7 days: Sunday opens the week (counted with
+    Monday by _date) and Saturday closes it (counted with Friday)."""
+    i = _date(b).weekday()
+    return 4 if i == 5 else i
 
 
 def periods(bars: List[Dict], kind: str) -> List[Dict]:
@@ -131,16 +139,16 @@ def classify_week(days: List[Dict], trend: int, htf_hi: float, htf_lo: float, ex
     ``exp_w`` = expected weekly range in price. Returns name, side, extreme_in, note."""
     by = {}
     for b in days:
-        by.setdefault(_date(b).weekday(), []).append(b)
-    wd = sorted(by)
-    if not wd:
+        by.setdefault(wd(b), []).append(b)
+    seen = sorted(by)
+    if not seen:
         return {"name": "no bars yet", "side": 0, "extreme_in": None}
     hi = max(b["high"] for b in days)
     lo = min(b["low"] for b in days)
-    day_hi = max(wd, key=lambda w: max(b["high"] for b in by[w]))
-    day_lo = min(wd, key=lambda w: min(b["low"] for b in by[w]))
+    day_hi = max(seen, key=lambda w: max(b["high"] for b in by[w]))
+    day_lo = min(seen, key=lambda w: min(b["low"] for b in by[w]))
     price = days[-1]["close"]
-    today = wd[-1]
+    today = seen[-1]
     pd_lo = premium_discount(lo, htf_hi, htf_lo)
     pd_hi = premium_discount(hi, htf_hi, htf_lo)
 
@@ -197,6 +205,48 @@ def classify_week(days: List[Dict], trend: int, htf_hi: float, htf_lo: float, ex
             "note": "range-bound week — stops on both sides; trade the edges or stand aside"}
 
 
+def conditions(days: List[Dict], prev_tail: List[Dict], tol: float) -> List[str]:
+    """Confirmation conditions on the bars so far (no future bars):
+    Tuesday's low/high: swept & reclaimed (failed sweep) · broken (closed through) ·
+    retested & held · untested; and double / triple bottoms or tops at the week's extreme
+    (touches within ``tol``, counting the previous week's last two days)."""
+    out: List[str] = []
+    tue = [b for b in days if wd(b) == 1]
+    later = [b for b in days if wd(b) >= 2]
+    if tue and later:
+        tl, th = min(b["low"] for b in tue), max(b["high"] for b in tue)
+        if any(b["close"] < tl for b in later):
+            out.append("Tue low broken")
+        elif any(b["low"] < tl for b in later):
+            out.append("Tue low swept & reclaimed")
+        elif any(b["low"] <= tl + tol for b in later):
+            out.append("Tue low retested & held")
+        else:
+            out.append("Tue low untested")
+        if any(b["close"] > th for b in later):
+            out.append("Tue high broken")
+        elif any(b["high"] > th for b in later):
+            out.append("Tue high swept & rejected")
+        elif any(b["high"] >= th - tol for b in later):
+            out.append("Tue high retested & held")
+        else:
+            out.append("Tue high untested")
+    pool = prev_tail[-2:] + days
+    if len(pool) >= 2 and tol > 0:
+        lo, hi = min(b["low"] for b in pool), max(b["high"] for b in pool)
+        nb = sum(1 for b in pool if b["low"] <= lo + tol)
+        nt = sum(1 for b in pool if b["high"] >= hi - tol)
+        if nb >= 3:
+            out.append("triple bottom")
+        elif nb == 2:
+            out.append("double bottom")
+        if nt >= 3:
+            out.append("triple top")
+        elif nt == 2:
+            out.append("double top")
+    return out
+
+
 def _trend(daily: List[Dict]) -> int:
     closes = [b["close"] for b in daily]
     if len(closes) < 60:
@@ -212,7 +262,7 @@ def profile_hit_rates(bars: List[Dict], weeks: int = 104) -> Dict[str, Dict]:
     out: Dict[str, Dict] = {}
     for i in range(max(13, len(wk) - weeks), len(wk) - 1):
         w = wk[i]
-        days_to_wed = [b for b in w["days"] if _date(b).weekday() <= 2]
+        days_to_wed = [b for b in w["days"] if wd(b) <= 2]
         if len(days_to_wed) < 3:
             continue
         before = [b for p in wk[max(0, i - 13):i] for b in p["days"]]
@@ -225,12 +275,39 @@ def profile_hit_rates(bars: List[Dict], weeks: int = 104) -> Dict[str, Dict]:
             continue
         kind, lvl = c["extreme_in"]
         held = (w["low"] >= lvl) if kind == "low" else (w["high"] <= lvl)
-        s = out.setdefault(c["name"], {"n": 0, "held": 0})
+        s = out.setdefault(c["name"], {"n": 0, "held": 0, "by_condition": {}})
         s["n"] += 1
         s["held"] += int(held)
+        for cond in conditions(days_to_wed, before, TOL_X * exp_rel * w["open"]):
+            cs = s["by_condition"].setdefault(cond, {"n": 0, "held": 0})
+            cs["n"] += 1
+            cs["held"] += int(held)
     for s in out.values():
         s["hit"] = round(s["held"] / s["n"], 2)
+        s["hit_low"] = wilson_low(s["held"], s["n"])
+        for cs in s["by_condition"].values():
+            cs["hit"] = round(cs["held"] / cs["n"], 2)
+            cs["hit_low"] = wilson_low(cs["held"], cs["n"])
     return out
+
+
+def wilson_low(held: int, n: int, z: float = 1.64) -> float:
+    """95 %-one-sided lower bound of a hit rate — 3/3 is NOT 100 %, it is ≥ ~53 %."""
+    if not n:
+        return 0.0
+    p = held / n
+    den = 1 + z * z / n
+    centre = p + z * z / (2 * n)
+    return round(max(0.0, (centre - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / den), 2)
+
+
+def best_condition(stats: Optional[Dict], present: List[str], min_n: int = 4) -> Optional[Tuple[str, Dict]]:
+    """Of the conditions present NOW, the one with the most informative history for this profile."""
+    if not stats:
+        return None
+    cands = [(c, stats["by_condition"][c]) for c in present
+             if c in stats.get("by_condition", {}) and stats["by_condition"][c]["n"] >= min_n]
+    return max(cands, key=lambda kv: abs(kv[1]["hit"] - stats["hit"]), default=None)
 
 
 # ── assemble ──────────────────────────────────────────────────────────────────────
@@ -267,6 +344,7 @@ def build(bars: List[Dict], symbol: str = "") -> Dict:
     htf_lo = min(b["low"] for b in before[-20:]) if before else price
     w = out["periods"].get("W") or {}
     out["profile"] = classify_week(wk[-1]["days"], _trend(bars), htf_hi, htf_lo, w.get("expected") or 0)
+    out["conditions"] = conditions(wk[-1]["days"], before, TOL_X * (w.get("expected") or 0))
     out["premium_discount"] = premium_discount(price, htf_hi, htf_lo)
     out["hit_rates"] = profile_hit_rates(bars)
     return out
@@ -322,7 +400,13 @@ def text(r: Dict) -> str:
     pr = r["profile"]
     hr = r["hit_rates"].get(pr["name"])
     lines.append(f"🗓 Weekly profile: {pr['name']}" + (f" — held {round(100 * hr['hit'])}% of {hr['n']} past weeks"
-                                                     if hr else ""))
+                                                     f" (≥{round(100 * hr['hit_low'])}% at 95 %)" if hr else ""))
+    if r.get("conditions"):
+        lines.append(f"   conditions now: {', '.join(r['conditions'])}")
+    bc = best_condition(hr, r.get("conditions") or [])
+    if bc:
+        lines.append(f"   with '{bc[0]}': held {round(100 * bc[1]['hit'])}% of {bc[1]['n']} past weeks"
+                     f" (≥{round(100 * bc[1]['hit_low'])}% at 95 %)" + (" — small sample" if bc[1]["n"] < 10 else ""))
     if pr.get("note"):
         lines.append(f"   {pr['note']}")
     if pr.get("extreme_in"):

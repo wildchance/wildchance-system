@@ -77,3 +77,24 @@ def test_build_and_text_end_to_end():
     assert r["ok"] and set(r["periods"]) >= {"D", "W", "M", "Y"}
     t = rm.text(r)
     assert "range map" in t and "Weekly profile" in t and "e+0" not in t
+
+
+def test_conditions_sweeps_and_multi_touch():
+    mon = dt.date(2026, 12, 7)
+    prev = _week(mon - dt.timedelta(days=7), [(100, 101, 99, 100)] * 5)
+    swept = _week(mon, [(100, 101, 99, 100), (100, 100.5, 97, 99), (99, 100, 96.8, 99.5)])
+    c = rm.conditions(swept, prev, tol=0.3)
+    assert "Tue low swept & reclaimed" in c and "Tue high untested" in c and "double bottom" in c
+    broken = _week(mon, [(100, 101, 99, 100), (100, 100.5, 97, 99), (99, 99.5, 96, 96.5)])
+    assert "Tue low broken" in rm.conditions(broken, prev, 0.3)
+    tops = _week(mon, [(100, 103, 99, 102), (102, 103.1, 101, 102), (102, 102.95, 101, 101.5)])
+    assert "triple top" in rm.conditions(tops, prev, 0.3)
+
+
+def test_wilson_lower_bound_keeps_small_samples_humble():
+    assert rm.wilson_low(3, 3) < 0.7 and rm.wilson_low(30, 30) > 0.9 and rm.wilson_low(0, 0) == 0.0
+
+
+def test_saturday_closes_the_crypto_week():
+    sat = dt.date(2026, 12, 12)
+    assert rm.wd(_day(sat, 1, 1, 1, 1)) == 4 and rm.wd(_day(sat + dt.timedelta(days=1), 1, 1, 1, 1)) == 0
