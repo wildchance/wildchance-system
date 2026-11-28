@@ -198,6 +198,7 @@ async def gate_verdict(symbol: str, side: str) -> Dict:
     reason = bo or ("GO" if allow else str(g.get("verdict") or "BLOCKED"))
     out = {"allow": allow, "verdict": "EVENT" if bo else g.get("verdict"), "reason": reason[:60],
            "risk_pct": g.get("risk_pct") or 0, "regime": g.get("regime") or "",
+           "stop_mult": g.get("stop_mult") or 1.0,
            "for": g.get("for"), "against": g.get("against"), "symbol": pair, "side": sd}
     _gate_cache[key] = (time.time(), out)
     return out

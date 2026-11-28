@@ -130,6 +130,31 @@ async def _spotter() -> Check:
         return WARN, "Spotter", "library unavailable"
 
 
+async def _drift() -> Check:
+    try:
+        from services import data_store
+        v, _ = await data_store.get("drift_seen")
+        n = len(v or [])
+        return (OK, "Drift", "every agent and signal holding up") if not n else \
+            (WARN, "Drift", f"{n} agent/signal(s) stopped working — /drift")
+    except Exception:
+        return WARN, "Drift", "drift watch unavailable"
+
+
+async def _labels() -> Check:
+    try:
+        from services import triple_barrier as tb
+        g = tb.gate_value(await tb.cached_labels())
+        n = sum(v["n"] for v in g.values())
+        if not n:
+            return OK, "Labels", "no EA setups labelled yet (needs the owner sync key + 48 h)"
+        e = g.get("ENTERED")
+        tail = f" · entered TP1-first {round(100 * e['tp1_rate'])}%" if e else ""
+        return OK, "Labels", f"{n} setups labelled{tail} — /labels"
+    except Exception:
+        return WARN, "Labels", "labels unavailable"
+
+
 async def _theses() -> List[str]:
     out = []
     try:
@@ -159,7 +184,7 @@ async def _waves() -> List[str]:
 async def run(now: Optional[dt.datetime] = None) -> Dict:
     now = now or dt.datetime.now(dt.timezone.utc)
     checks: List[Check] = [await _system(), await _ea(now), _td(), await _ai(), await _errors(),
-                           await _cme(now.date()), await _spotter()]
+                           await _cme(now.date()), await _spotter(), await _drift(), await _labels()]
     theses, waves = await _theses(), await _waves()
     return {"checks": checks, "theses": theses, "waves": waves,
             "green": all(c[0] == OK for c in checks), "text": text(checks, theses, waves, now)}

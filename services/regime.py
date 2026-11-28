@@ -83,6 +83,9 @@ def budget(reg: Dict, open_signals: int, event_24h: bool, base: float = RISK_BAS
         f, _ = f * 0.5, why.append(f"VIX {vix} ×0.5")
     elif vix is not None and vix >= 25:
         f, _ = f * 0.75, why.append(f"VIX {vix} ×0.75")
+    vr = (reg.get("vol") or {}).get("risk_mult")
+    if vr and vr < 1:
+        f, _ = f * vr, why.append(f"vol {reg['vol']['state']} ×{vr}")
     if event_24h:
         f, _ = f * 0.7, why.append("event < 24 h ×0.7")
     if open_signals >= 4:
@@ -99,6 +102,7 @@ async def compute(symbol: str, max_age_s: int = 3600) -> Dict:
     if hit and time.time() - hit[0] < max_age_s:
         return hit[1]
     er = ap = vix = adr_pips = None
+    closes: List[float] = []
     try:
         from services.ohlc_service import fetch_ohlc
         d = await fetch_ohlc(symbol, "1day", 300)
@@ -133,6 +137,11 @@ async def compute(symbol: str, max_age_s: int = 3600) -> Dict:
         pass
     reg = classify(er, ap, vix, event)
     reg["adr_pips"] = adr_pips
+    try:                                                  # volatility regime (cone + EWMA)
+        from services import vol_regime
+        reg["vol"] = vol_regime.classify(closes)
+    except Exception:
+        reg["vol"] = None
     _cache[key] = (time.time(), reg)
     return reg
 
