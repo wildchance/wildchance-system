@@ -40,8 +40,11 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
             try:
                 r = _state["result"] or {}
                 from services.owner_notify import send
-                await send(f"🧪 Signal lab '{theme}': tried {r.get('tried', 0)}, accepted "
-                           f"{len(r.get('accepted') or [])}, library {r.get('saved_total', 0)}"
+                await send(f"🧪 Signal lab '{theme}': tried {r.get('tried', 0)} ({r.get('ai_tried', 0)} from the AI), "
+                           f"accepted {len(r.get('accepted') or [])}, library {r.get('saved_total', 0)}"
+                           + (f"\n⚠️ {r['ai_note']}" if r.get("ai_note") else "")
+                           + (f"\nBest: " + ", ".join(f"{b.get('name')} IC {b['all'].get('ic')}" for b in r.get("best") or [])[:300]
+                              if r.get("best") else "")
                            if r.get("ok") else f"🧪 Signal lab failed: {r.get('reason')}")
             except Exception:
                 pass

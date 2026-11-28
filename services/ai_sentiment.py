@@ -227,7 +227,7 @@ async def ask_model(messages: List[Dict], role: str = "fast") -> Optional[str]:
             async with httpx.AsyncClient(timeout=25) as c:
                 r = await c.post(NVIDIA_URL, headers={"Authorization": f"Bearer {NVIDIA_API_KEY}"},
                                  json={"model": model, "messages": messages,
-                                       "temperature": 0.1, "max_tokens": 300 if role == "fast" else 900})
+                                       "temperature": 0.1, "max_tokens": 300 if role == "fast" else 3000})
         except Exception as e:
             _note(False, "network", f"{type(e).__name__}: {e}", model)
             _down_until["t"] = _t.time() + TRANSIENT_COOLDOWN_S
@@ -238,6 +238,9 @@ async def ask_model(messages: List[Dict], role: str = "fast") -> Optional[str]:
             except Exception as e:
                 _note(False, 200, f"unexpected reply: {e}", model)
                 return None
+            if not txt:                               # reasoning model spent the budget thinking
+                last_err = "200 empty reply"
+                continue
             _note(True, 200, None, model)
             try:
                 from services import ai_log

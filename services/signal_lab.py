@@ -404,14 +404,36 @@ SYSTEM = (
     'Reply with JSON only: [{"name": "...", "formula": "...", "idea": "one line"}]')
 
 
+# Classic starters scored on every run, so the library grows even when the AI is down.
+STARTERS = [
+    {"name": "1-day reversal", "formula": "-ret", "idea": "fade yesterday's move"},
+    {"name": "5-day reversal", "formula": "-ts_return(close, 5)", "idea": "fade the week"},
+    {"name": "20-day momentum", "formula": "ts_return(close, 20)", "idea": "trend persistence"},
+    {"name": "z-score fade", "formula": "-ts_zscore(close, 20)", "idea": "Bollinger-style mean reversion"},
+    {"name": "range expansion", "formula": "ts_zscore(range / close, 20) * sign(ret)", "idea": "breakout days follow through"},
+    {"name": "trend quality", "formula": "ts_return(close, 10) / ts_std(ret, 10)", "idea": "smooth trends continue"},
+    {"name": "close location", "formula": "-(close - low) / (high - low)", "idea": "closes near the high fade"},
+    {"name": "ema gap fade", "formula": "-(close / ema(close, 10) - 1)", "idea": "stretch from the 10 EMA snaps back"},
+]
+
+
 def parse_ideas(text: str) -> List[Dict]:
-    m = re.search(r"\[.*\]", text or "", re.S)
-    if not m:
-        return []
-    try:
-        data = json.loads(m.group(0))
-    except ValueError:
-        return []
+    text = re.sub(r"```(?:json)?", "", text or "")
+    m = re.search(r"\[.*\]", text, re.S)
+    data = None
+    if m:
+        try:
+            data = json.loads(m.group(0))
+        except ValueError:
+            data = None
+    if data is None:                                  # {"signals": [...]} or one object per line
+        try:
+            obj = json.loads(text[text.index("{"):text.rindex("}") + 1])
+            data = next((v for v in obj.values() if isinstance(v, list)), [obj]) if isinstance(obj, dict) else None
+        except ValueError:
+            data = None
+    if data is None:
+        data = [{"name": "f", "formula": f} for f in re.findall(r'"formula"\s*:\s*"([^"]+)"', text)]
     out = []
     for d in data if isinstance(data, list) else []:
         if isinstance(d, dict) and isinstance(d.get("formula"), str):
@@ -444,11 +466,19 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
         return {"ok": False, "reason": f"not enough data ({len(syms)} markets, {len(dates)} days)"}
     msgs = [{"role": "system", "content": SYSTEM},
             {"role": "user", "content": f"Theme: {theme}. Give {per_round} different signals."}]
-    tried: List[Dict] = []
-    for _ in range(max(1, min(rounds, 5))):
+    tried: List[Dict] = [score(i["formula"], fields) | {"name": i["name"], "idea": i["idea"], "starter": True}
+                         for i in STARTERS]
+    ai_note = None
+    for rnd in range(max(1, min(rounds, 5))):
         txt = await ask(msgs)
         if not txt:
+            ai_note = "the AI gave no reply (check /lab ai)"
             break
+        if not parse_ideas(txt):
+            ai_note = f"the AI reply had no formulas: {txt[:120]!r}"
+            msgs += [{"role": "assistant", "content": txt},
+                     {"role": "user", "content": "Reply with the JSON array ONLY, no prose."}]
+            continue
         batch = [score(i["formula"], fields) | {"name": i["name"], "idea": i["idea"]}
                  for i in parse_ideas(txt)[:per_round] if i["formula"] not in {t["formula"] for t in tried}]
         if not batch:
@@ -461,6 +491,7 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
     saved = await save(accepted, theme)
     _tilt_cache.update(t=0.0, v=None)
     return {"ok": True, "theme": theme, "markets": syms, "days": len(dates), "tried": len(tried),
+            "ai_tried": sum(1 for t in tried if not t.get("starter")), "ai_note": ai_note,
             "accepted": accepted, "saved_total": saved,
             "best": sorted([t for t in tried if not t.get("error")],
                            key=lambda t: -abs(t["all"].get("ic") or 0))[:5]}
