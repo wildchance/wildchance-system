@@ -41,6 +41,7 @@ MIN_T = float(config("SIGNAL_LAB_MIN_T", default="2.0"))
 # A daily cross-market rank IC above ~0.15 is not a real edge — it is a data artifact (bars from
 # different sources closing at different times, stale closes). Such signals are rejected.
 MAX_IC = float(config("SIGNAL_LAB_MAX_IC", default="0.15"))
+METHOD = "open2open-v1"            # scoring method; signals scored any other way are re-earned
 SPOT_TILT = float(config("SPOTTER_MIN_TILT", default="0.34"))   # |tilt| needed for the Spotter to vote
 KEY = "signal_lab"
 MAX_SIGNALS = 30
@@ -339,6 +340,15 @@ def forward_returns(close: Panel, h: int = 1) -> Panel:
     return _zip(_shift_back(close, h), close, lambda a, b: a / b - 1 if b else None)
 
 
+def forward_open_returns(opn: Panel, h: int = 1) -> Panel:
+    """Return from the NEXT day's open to the open h days later — what a trade placed after
+    today's close actually earns. Close-to-close returns leak when a source's daily "close" is
+    a snapshot taken before the bar's high/low finished (free FX feeds): the move after the
+    snapshot is then in both the signal and the 'future' return (close-location IC 0.3)."""
+    nxt = _shift_back(opn, 1)
+    return _zip(_shift_back(opn, 1 + h), nxt, lambda a, b: a / b - 1 if b else None)
+
+
 def _shift_back(x: Panel, n: int) -> Panel:
     J = _cols(x)
     return x[n:] + [[None] * J for _ in range(min(n, len(x)))]
@@ -370,7 +380,7 @@ def score(formula: str, fields: Dict[str, Panel]) -> Dict:
         sig = evaluate(formula, fields)
     except FormulaError as e:
         return {"formula": formula, "error": str(e)}
-    ics = daily_ic(sig, forward_returns(fields["close"]))
+    ics = daily_ic(sig, forward_open_returns(fields["open"]))
     valid = [(i, v) for i, v in enumerate(ics) if v is not None]
     if len(valid) < 60:
         return {"formula": formula, "error": f"too few scored days ({len(valid)})"}
@@ -501,7 +511,8 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
     return {"ok": True, "theme": theme, "markets": syms, "days": len(dates), "tried": len(tried),
             "ai_tried": sum(1 for t in tried if not t.get("starter")), "ai_note": ai_note,
             "accepted": accepted, "saved_total": saved,
-            "best": sorted([t for t in tried if not t.get("error")],
+            "suspect": sum(1 for t in tried if t.get("suspect")),
+            "best": sorted([t for t in tried if not t.get("error") and not t.get("suspect")],
                            key=lambda t: -abs(t["all"].get("ic") or 0))[:5]}
 
 
@@ -509,7 +520,7 @@ async def load() -> List[Dict]:
     """Saved signals, minus any that fail today's sanity cap (older runs had none)."""
     from services import data_store
     v, _ = await data_store.get(KEY)
-    return [s for s in (v or []) if max(abs((s.get("in") or {}).get("ic") or 0),
+    return [s for s in (v or []) if s.get("method") == METHOD and max(abs((s.get("in") or {}).get("ic") or 0),
                                         abs((s.get("oos") or {}).get("ic") or 0)) <= MAX_IC]
 
 
@@ -517,10 +528,11 @@ async def save(new: List[Dict], theme: str) -> int:
     if not new:
         return len(await load())
     from services import data_store
-    cur = {s["formula"]: s for s in await load()}
+    cur = {s["formula"]: s for s in await load()}          # load() drops old-method signals
     for s in new:
         cur[s["formula"]] = {"formula": s["formula"], "name": s.get("name"), "idea": s.get("idea"),
                              "direction": s["direction"], "in": s["in"], "oos": s["oos"], "theme": theme,
+                             "method": METHOD,
                              "t": round(time.time())}
     keep = sorted(cur.values(), key=lambda s: -abs(s["oos"].get("ic") or 0))[:MAX_SIGNALS]
     await data_store.put(KEY, keep)

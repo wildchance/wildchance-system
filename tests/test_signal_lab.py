@@ -12,13 +12,14 @@ def _bars(n_mk=12, days=320, seed=7):
     rnd = random.Random(seed)
     bars = {}
     for j in range(n_mk):
-        px, prev, rows = 100.0 + j, 0.0, []
+        px, prev, rows = 100.0 + j, 0.0, []          # open = previous close (no gaps)
         for d in range(days):
             r = -0.12 * prev + rnd.gauss(0, 0.01)
+            op = px
             px *= 1 + r
             prev = r
             rows.append({"d": f"2025-{1 + d // 28:02d}-{1 + d % 28:02d}" if d < 336 else str(d),
-                         "open": px, "high": px * 1.004, "low": px * 0.996, "close": px})
+                         "open": op, "high": max(op, px) * 1.002, "low": min(op, px) * 0.998, "close": px})
         bars[f"M{j}"] = rows
     return bars
 
@@ -116,3 +117,28 @@ def test_too_good_to_be_true_ic_is_rejected():
     assert sl.judge(r) == (False, 0) and "artifact" in r["suspect"]
     ok = {"in": {"ic": 0.06, "t": 3.0}, "oos": {"ic": 0.05, "t": 2.0}}
     assert sl.judge(ok) == (True, 1)
+
+
+def test_stale_close_artifact_disappears_with_open_to_open_returns():
+    """A feed whose 'close' is snapped mid-bar (high/low keep running) makes close-location look
+    like a 0.3-IC edge on close-to-close returns; the next-open → open return removes it."""
+    rnd = random.Random(3)
+    bars = {}
+    for j in range(12):
+        true_px, rows = 100.0 + j, []
+        for d in range(320):
+            op = true_px
+            path = [op]
+            for _ in range(8):
+                path.append(path[-1] * (1 + rnd.gauss(0, 0.004)))
+            snap = path[5]                                # stale "close" before the bar ended
+            true_px = path[-1]
+            rows.append({"d": f"{2025 + d // 336}-{1 + (d % 336) // 28:02d}-{1 + d % 28:02d}",
+                         "open": op, "high": max(path), "low": min(path), "close": snap})
+        bars[f"M{j}"] = rows
+    f = sl.build_panel(bars)[2]
+    sig = sl.evaluate("-(close - low) / (high - low)", f)
+    leak = [v for v in sl.daily_ic(sig, sl.forward_returns(f["close"])) if v is not None]
+    clean = [v for v in sl.daily_ic(sig, sl.forward_open_returns(f["open"])) if v is not None]
+    assert sum(leak) / len(leak) > 0.15 and abs(sum(clean) / len(clean)) < 0.05
+    assert not sl.score("-(close - low) / (high - low)", f)["accepted"]
