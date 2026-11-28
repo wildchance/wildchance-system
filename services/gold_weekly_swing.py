@@ -183,6 +183,7 @@ async def run(notify: bool = True) -> Dict:
     if not bars or len(daily) < 61:
         return {"ok": False, "reason": f"data: {len(bars)} 30-min bars, {len(daily)} daily bars"}
     events: List[Dict] = []
+    warmup = not st.get("last_bar")                       # first run: rebuild the map silently
     for b in bars:
         ts = int(b["t"].timestamp())
         if ts <= st.get("last_bar", 0):
@@ -195,6 +196,10 @@ async def run(notify: bool = True) -> Dict:
         events += step(st, b, today[0]["open"], atr14([x["high"] - x["low"] for x in hist]),
                        trend([x["close"] for x in hist]))
         st["last_bar"] = ts
+    if warmup:                                             # history is not the live paper record
+        st["closed"], events = [], []
+        if st.get("pos"):
+            st["pos"]["found_on_start"] = True
     await data_store.put(KEY, st)
     if notify:
         from services.owner_notify import send
