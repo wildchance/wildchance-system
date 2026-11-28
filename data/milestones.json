@@ -1,0 +1,31 @@
+{
+  "_note": "10-year WildChance roadmap. 'auto' milestones are measured from live data; 'owner' ones are confirmed with /milestone done <id>. Each unlocks skills (.claude/skills) and features.",
+  "milestones": [
+    {"id": "M0", "year": 2026, "title": "Foundation — system built, council fail-closed, EA v4.70 on demo",
+     "check": {"type": "always"},
+     "unlocks": ["thesis-intake", "backtest-first", "reaudit"]},
+    {"id": "M1", "year": 2026, "title": "Live data flowing — 20 closed EA trades and 50 labelled setups",
+     "check": {"type": "auto", "ea_trades": 20, "labels": 50},
+     "unlocks": ["weekly-review", "pre-session-brief"]},
+    {"id": "M2", "year": 2027, "title": "Demo edge proven — 30 EA trades, profit factor ≥ 1.2, max drawdown ≤ 6 %",
+     "check": {"type": "auto", "ea_trades": 30, "pf": 1.2, "max_dd_pct": 6.0},
+     "unlocks": ["trade-postmortem"]},
+    {"id": "M3", "year": 2027, "title": "Gold weekly swing proven on paper — 30 trades, PF ≥ 1.5 → EA trades it live",
+     "check": {"type": "auto", "gold_weekly_trades": 30, "gold_weekly_pf": 1.5},
+     "unlocks": ["gold weekly swing → EA live"]},
+    {"id": "M4", "year": 2027, "title": "First prop challenge passed (funded account)",
+     "check": {"type": "owner"}, "unlocks": ["prop-scaling plan", "copier to funded accounts"]},
+    {"id": "M5", "year": 2028, "title": "12 months funded without breaching a drawdown limit",
+     "check": {"type": "owner"}, "unlocks": ["multi-account copier at scale", "risk-parity across accounts"]},
+    {"id": "M6", "year": 2028, "title": "WildChance members — 50 paying subscribers on the signals / EA",
+     "check": {"type": "owner"}, "unlocks": ["member performance reports", "public verified track record page"]},
+    {"id": "M7", "year": 2029, "title": "3-year verified track record (owner + system)",
+     "check": {"type": "owner"}, "unlocks": ["investor-grade reporting", "CME Level-3 (Databento) for gold and indices"]},
+    {"id": "M8", "year": 2030, "title": "Managed accounts / seed capital — first outside capital under the system",
+     "check": {"type": "owner"}, "unlocks": ["compliance and audit trail pack", "capacity / slippage study"]},
+    {"id": "M9", "year": 2032, "title": "Own fund vehicle — WildChance strategies run as a fund",
+     "check": {"type": "owner"}, "unlocks": ["research desk: ML meta-labelling, multi-asset expansion"]},
+    {"id": "M10", "year": 2036, "title": "10-year milestone — institutional track record across market regimes",
+     "check": {"type": "owner"}, "unlocks": ["the next 10-year plan"]}
+  ]
+}

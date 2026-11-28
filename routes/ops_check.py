@@ -428,6 +428,21 @@ async def gold_weekly(run: bool = True, notify: bool = True):
     return {**r, "text": gw.text(dict(st or gw.new_state()))}
 
 
+@router.get("/stats")
+async def stats_pack():
+    """Everything needed to judge what works: EA journal, cards, agents, filters, setups, paper engines."""
+    from services import stats_pack
+    return await stats_pack.build()
+
+
+@router.get("/milestones")
+async def milestones_view():
+    """10-year roadmap progress: achieved / next (with what is missing) / unlocked skills."""
+    from services import milestones
+    st = await milestones.status()
+    return {"milestones": st, "unlocked": milestones.unlocked(st), "text": milestones.text(st)}
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""

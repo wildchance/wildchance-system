@@ -1184,3 +1184,26 @@ async def _goldweekly_text(args):
 
 HANDLERS["goldweekly"] = _owner_cmd(_goldweekly_text)
 OWNER_COMMANDS += [("goldweekly", "Gold weekly swing (paper): open trade + record (owner)")]
+
+
+async def _stats_text(args):
+    from services import stats_pack
+    return (await stats_pack.build())["text"]
+
+
+HANDLERS["stats"] = _owner_cmd(_stats_text)
+OWNER_COMMANDS += [("stats", "Journal stats: EA trades, agents, filters, paper engines (owner)")]
+
+
+async def _milestones_text(args):
+    from services import milestones
+    if len(args) >= 2 and args[0].lower() == "done":
+        r = await milestones.mark_done(args[1].upper())
+        if not r["ok"]:
+            return f"🗺 {r['reason']}"
+    return milestones.text(await milestones.status())
+
+
+HANDLERS["milestones"] = _owner_cmd(_milestones_text)
+HANDLERS["milestone"] = _owner_cmd(_milestones_text)
+OWNER_COMMANDS += [("milestones", "10-year roadmap: progress + unlocked skills · /milestone done M4 (owner)")]
