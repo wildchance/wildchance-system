@@ -69,6 +69,20 @@ else:
     print("[telegram] TELEGRAM_BOT_TOKEN/BOT_TOKEN not set — bot disabled")
 
 
+async def may_claim_webhook(bot, url: str) -> bool:
+    """A second Render service on the same bot token used to grab the webhook on every deploy,
+    so owner commands were answered by a server without OWNER_CHAT_ID ("not set on this
+    server"). Rule: a pinned URL is always registered (it is the main one); otherwise only a
+    server that HAS OWNER_CHAT_ID may take the webhook away from a different URL."""
+    if PINNED_WEBHOOK or os.getenv("OWNER_CHAT_ID", "").strip():
+        return True
+    try:
+        info = await bot.get_webhook_info()
+    except Exception:
+        return True
+    return not info.url or info.url == url
+
+
 async def register_webhook(bot, url: str, tries: int = 4) -> str:
     """Point Telegram at ``url`` — skipped when it already does (each redeploy used to call
     set_webhook and trip Telegram's flood control); RetryAfter is waited out and retried."""
@@ -105,7 +119,11 @@ async def _start_and_register_webhook():
         print(f"❌ Telegram bot start failed: {e}")
         return
     url = webhook_target()
-    if url:
+    if url and not await may_claim_webhook(application.bot, url):
+        url = None
+        print("[telegram] another service owns this bot's webhook and this one has no OWNER_CHAT_ID — "
+              "not taking it over (set TELEGRAM_WEBHOOK_URL to the main URL, or suspend this service)")
+    elif url:
         try:
             print(f"🤖 Telegram webhook {await register_webhook(application.bot, url)}: {url}")
         except Exception as e:
