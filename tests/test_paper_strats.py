@@ -57,3 +57,15 @@ def test_diff_warmup_then_cards_and_ledger():
     st, ev = ps.diff(st, [old], warmup=False)
     assert ev == []                                       # before tracking started: ignored
     assert "Paper strategies" in ps.text({"gold_turtle": st})
+
+
+def test_btc_monday_breakout_takes_profit_at_sunday_cbdr_plus_2sd():
+    sun = dt.date(2026, 12, 6)
+    bars = [_b(sun, 14 + i, 0, 100, 101, 99, 100) for i in range(6)]                       # Sunday box 99–101
+    mon = sun + dt.timedelta(days=1)
+    bars += [_b(mon, 12, 0, 100, 102, 99.5, 101)]                                           # Monday high 102
+    tue = mon + dt.timedelta(days=1)
+    bars += [_b(tue, 10, 0, 101, 102.6, 101, 102.5), _b(tue, 12, 0, 102.5, 105.5, 102.4, 105)]   # +2 SD = 105
+    up = [{"d": sun - dt.timedelta(days=60 - i), "c": 80.0 + i * 0.5} for i in range(61)]
+    tr = ps.btc_monday_bo(bars, up)
+    assert tr[0]["exit"] == 105 and tr[0]["why"] == "target: Sunday CBDR +2 SD"
