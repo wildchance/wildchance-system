@@ -1,0 +1,79 @@
+import datetime as dt
+
+from services import range_map as rm
+
+
+def _day(d, o, h, l, c):
+    return {"d": d.isoformat(), "open": o, "high": h, "low": l, "close": c}
+
+
+def _week(monday, ohlc):
+    return [_day(monday + dt.timedelta(days=i), *x) for i, x in enumerate(ohlc)]
+
+
+def test_periods_group_and_sunday_joins_monday():
+    sun = dt.date(2026, 11, 29)                    # Sunday session belongs to Monday 30-Nov
+    bars = [_day(sun, 1, 2, 0.5, 1.5), _day(sun + dt.timedelta(days=1), 1.5, 3, 1, 2)]
+    w = rm.periods(bars, "W")
+    assert len(w) == 1 and w[0]["high"] == 3 and w[0]["low"] == 0.5
+
+
+def test_expected_range_clusters_then_reverts():
+    calm = [{"open": 100, "high": 101, "low": 100} for _ in range(20)]
+    storm = calm + [{"open": 100, "high": 105, "low": 100} for _ in range(5)]
+    e_calm, e_storm = rm.expected_range(calm, 6), rm.expected_range(storm, 6)
+    assert abs(e_calm - 0.01) < 1e-9
+    assert 0.01 < e_storm < 0.05                     # higher after big ranges, pulled back to the median
+
+
+def test_reach_and_exhaustion():
+    p = rm.reach({"open": 100, "high": 104, "low": 99}, 0.06)
+    assert p["expected"] == 6 and p["up_reach"] == 105 and p["down_reach"] == 98 and p["used_pct"] == 83
+    r = {"price": 104.9, "periods": {"W": p}}
+    assert "late to buy" in rm.exhausted(r, "BUY") and rm.exhausted(r, "SELL") is None
+
+
+def test_sd_labels():
+    assert rm.sd_label(0) == "box high" and rm.sd_label(-1) == "box low" and rm.sd_label(-0.5) == "box mid"
+    assert rm.sd_label(1.5) == "+1.5 SD" and rm.sd_label(-2) == "−1 SD"
+
+
+def test_weekly_profiles():
+    mon = dt.date(2026, 12, 7)
+    tue_low = _week(mon, [(100, 101, 99, 100), (100, 100.5, 97, 99), (99, 102, 98.5, 101.5)])
+    c = rm.classify_week(tue_low, 1, htf_hi=110, htf_lo=90, exp_w=6)
+    assert c["name"] == "Classic Tuesday Low of the Week" and c["extreme_in"] == ("low", 97)
+    tue_high = _week(mon, [(100, 101, 99, 100), (100, 103, 99.5, 101), (101, 101.5, 98, 98.5)])
+    assert rm.classify_week(tue_high, -1, 110, 90, 6)["name"] == "Classic Tuesday High of the Week"
+    wed_rev = _week(mon, [(100, 100.5, 99.5, 100), (100, 100.6, 99.6, 100.1), (100, 101, 90.5, 100.8)])
+    assert rm.classify_week(wed_rev, 1, 110, 90, 6)["name"] == "Wednesday Weekly Bullish Reversal"
+    thu = _week(mon, [(100, 100.8, 99.6, 100), (100, 100.7, 99.5, 100.2), (100, 100.9, 99.7, 100.1),
+                      (100, 100.5, 98, 100.4)])
+    assert rm.classify_week(thu, 1, 110, 90, 6)["name"] == "Consolidation Thursday Bullish Reversal"
+    assert rm.classify_week(tue_low[:1], 1, 110, 90, 6)["name"].startswith("forming")
+
+
+def test_hit_rates_only_use_bars_up_to_wednesday():
+    start, bars, px = dt.date(2025, 1, 6), [], 100.0
+    for w in range(40):                               # Tuesday low every week, Friday plunge on odd weeks
+        mon = start + dt.timedelta(weeks=w)
+        fri_low = px - 6 if w % 2 else px - 0.5
+        bars += _week(mon, [(px, px + 1, px - 1, px), (px, px + 0.5, px - 3, px - 1), (px - 1, px + 2, px - 1.5, px + 1.5),
+                            (px + 1.5, px + 3, px + 1, px + 2.5), (px + 2.5, px + 3, fri_low, px + 1)])
+        px += 1
+    hr = rm.profile_hit_rates(bars, weeks=40)["Classic Tuesday Low of the Week"]
+    assert 0.3 < hr["hit"] < 0.7                    # the later Friday plunges are NOT known on Wednesday
+
+
+def test_build_and_text_end_to_end():
+    start, bars, px = dt.date(2025, 1, 6), [], 100.0
+    for i in range(300):
+        d = start + dt.timedelta(days=i)
+        if d.weekday() >= 5:
+            continue
+        bars.append(_day(d, px, px * 1.01, px * 0.99, px * 1.002))
+        px *= 1.002
+    r = rm.build(bars, "TEST")
+    assert r["ok"] and set(r["periods"]) >= {"D", "W", "M", "Y"}
+    t = rm.text(r)
+    assert "range map" in t and "Weekly profile" in t and "e+0" not in t

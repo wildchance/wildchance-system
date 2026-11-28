@@ -91,6 +91,12 @@ async def check(symbol: str, side: str, trade_type: str = "intraday", style: Opt
         from services import errors
         errors.swallow(f"regime.risk_for {symbol}", e)
         rb, blocked = None, None
+    if not blocked:                                      # range map: don't chase a used-up week
+        try:
+            from services import range_map
+            blocked = range_map.exhausted(await range_map.for_symbol(symbol), norm_side(side))
+        except Exception:
+            pass
     line = cn.summary(cv) + ("\n" + ex["line"] if ex.get("line") else "") + \
         ("\n" + regime.line(rb) if rb else "") + (f"\n⛔ {blocked}" if blocked else "")
     ok = (cv["verdict"] == "GO" or not GATE_ALL) and ex["allow"] and not blocked

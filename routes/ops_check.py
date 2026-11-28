@@ -388,6 +388,14 @@ async def orderflow():
     return {**r, "text": orderflow_l3.text(r)}
 
 
+@router.get("/range/{symbol}")
+async def range_view(symbol: str, force: bool = False):
+    """Range map: expected D/W/M/Y reach (vol clustering) + SD stalls + ICT weekly profile."""
+    from services import range_map
+    r = await range_map.for_symbol(symbol, force)
+    return {**r, "text": range_map.text(r)}
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""

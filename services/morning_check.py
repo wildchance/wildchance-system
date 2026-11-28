@@ -186,6 +186,16 @@ async def run(now: Optional[dt.datetime] = None) -> Dict:
     checks: List[Check] = [await _system(), await _ea(now), _td(), await _ai(), await _errors(),
                            await _cme(now.date()), await _spotter(), await _drift(), await _labels()]
     theses, waves = await _theses(), await _waves()
+    try:                                                  # range map for the thesis markets
+        from services import range_map, thesis
+        for sym in sorted(thesis.load()):
+            rm = await range_map.for_symbol(sym)
+            w = (rm.get("periods") or {}).get("W")
+            if w:
+                theses.append(f"   📏 {sym} week {w['used_pct']}% used · ↑{range_map.fmt(w['up_reach'])} "
+                              f"↓{range_map.fmt(w['down_reach'])} · {rm['profile']['name']}")
+    except Exception:
+        pass
     return {"checks": checks, "theses": theses, "waves": waves,
             "green": all(c[0] == OK for c in checks), "text": text(checks, theses, waves, now)}
 

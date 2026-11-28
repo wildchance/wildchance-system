@@ -1144,3 +1144,12 @@ async def _flow_text(args):
 
 HANDLERS["flow"] = _owner_cmd(_flow_text)
 OWNER_COMMANDS += [("flow", "BTC Level-3 order flow: walls, spoofing, absorption (owner)")]
+
+
+async def _range_text(args):
+    from services import range_map
+    return range_map.text(await range_map.for_symbol((args[0] if args else "XAUUSD").upper()))
+
+
+HANDLERS["range"] = _owner_cmd(_range_text)
+OWNER_COMMANDS += [("range", "Range map: expected reach D/W/M/Y + weekly profile: /range XAUUSD (owner)")]
