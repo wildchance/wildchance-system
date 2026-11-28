@@ -506,11 +506,14 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
                  {"role": "user", "content": "Results (rank IC vs next-day return):\n" + _feedback(batch) +
                   f"\nKeep what works, fix errors, and give {per_round} NEW improved signals."}]
     accepted = [t for t in tried if t.get("accepted")]
+    before = {x["formula"] for x in await load()}
     saved = await save(accepted, theme, fields)
+    library = await load()
+    added = [x for x in library if x["formula"] not in before]
     _tilt_cache.update(t=0.0, v=None)
     return {"ok": True, "theme": theme, "markets": syms, "days": len(dates), "tried": len(tried),
             "ai_tried": sum(1 for t in tried if not t.get("starter")), "ai_note": ai_note,
-            "accepted": accepted, "saved_total": saved,
+            "accepted": accepted, "saved_total": saved, "added": added,
             "suspect": sum(1 for t in tried if t.get("suspect")),
             "best": sorted([t for t in tried if not t.get("error") and not t.get("suspect")],
                            key=lambda t: -abs(t["all"].get("ic") or 0))[:5]}
@@ -543,7 +546,7 @@ async def save(new: List[Dict], theme: str, fields: Optional[Dict[str, Panel]] =
 
 
 # ── de-duplication ────────────────────────────────────────────────────────────────
-DUP_CORR = 0.9           # two signals ranking the markets this alike are one idea
+DUP_CORR = float(config("SIGNAL_LAB_DUP_CORR", default="0.8"))   # this alike = one idea
 
 
 def _rank_rows(sig: Panel, days: int = 120) -> List[Optional[List[float]]]:

@@ -41,11 +41,12 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
                 r = _state["result"] or {}
                 from services.owner_notify import send
                 await send(f"🧪 Signal lab '{theme}': tried {r.get('tried', 0)} ({r.get('ai_tried', 0)} from the AI), "
-                           f"accepted {len(r.get('accepted') or [])}, library {r.get('saved_total', 0)}"
+                           f"passed {len(r.get('accepted') or [])}, library {r.get('saved_total', 0)} distinct"
                            + (f"\n⚠️ {r['ai_note']}" if r.get("ai_note") else "")
-                           + (f"\nAccepted: " + ", ".join(f"✅ {a.get('name')} (out-of-sample IC {a['oos'].get('ic')})"
-                                                          for a in r.get("accepted") or [])[:400]
-                              if r.get("accepted") else "")
+                           + (f"\nNew in the library: " + ", ".join(
+                                  f"✅ {a.get('name')} ({'inverted, ' if a.get('direction') == -1 else ''}"
+                                  f"out-of-sample IC {abs(a['oos'].get('ic') or 0)})" for a in r.get("added") or [])[:400]
+                              if r.get("added") else "\nNothing new — every pass was already in the library (or a duplicate)")
                            + (f"\nRejected as data artifacts: {r['suspect']}" if r.get("suspect") else "")
                            if r.get("ok") else f"🧪 Signal lab failed: {r.get('reason')}")
             except Exception:
