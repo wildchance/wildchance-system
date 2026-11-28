@@ -41,7 +41,9 @@ MIN_T = float(config("SIGNAL_LAB_MIN_T", default="2.0"))
 # A daily cross-market rank IC above ~0.15 is not a real edge — it is a data artifact (bars from
 # different sources closing at different times, stale closes). Such signals are rejected.
 MAX_IC = float(config("SIGNAL_LAB_MAX_IC", default="0.15"))
-METHOD = "open2open-v1"            # scoring method; signals scored any other way are re-earned
+METHOD = "open2open-dsr-v1"        # scoring method; signals scored any other way are re-earned
+DSR_MIN = float(config("SIGNAL_LAB_DSR_MIN", default="0.95"))   # deflated-Sharpe probability floor
+TRIALS_KEY = "signal_lab_trials"   # every formula ever scored counts (ml4t deflated-sharpe skill)
 SPOT_TILT = float(config("SPOTTER_MIN_TILT", default="0.34"))   # |tilt| needed for the Spotter to vote
 KEY = "signal_lab"
 MAX_SIGNALS = 30
@@ -465,6 +467,8 @@ def _feedback(results: List[Dict]) -> str:
             lines.append(f"- {r['formula']} → REJECTED: {r['error']}")
         elif r.get("suspect"):
             lines.append(f"- {r['formula']} → REJECTED: {r['suspect']}")
+        elif r.get("deflated"):
+            lines.append(f"- {r['formula']} → REJECTED: {r['deflated']}")
         else:
             lines.append(f"- {r['formula']} → in-sample IC {r['in']['ic']} (t {r['in']['t']}), "
                          f"out-of-sample IC {r['oos']['ic']}{' ✅ accepted' if r['accepted'] else ''}")
@@ -505,6 +509,8 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
         msgs += [{"role": "assistant", "content": txt},
                  {"role": "user", "content": "Results (rank IC vs next-day return):\n" + _feedback(batch) +
                   f"\nKeep what works, fix errors, and give {per_round} NEW improved signals."}]
+    total_trials = await count_trials(len(tried))
+    apply_dsr(tried, total_trials)
     accepted = [t for t in tried if t.get("accepted")]
     before = {x["formula"] for x in await load()}
     saved = await save(accepted, theme, fields)
@@ -515,6 +521,7 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
             "ai_tried": sum(1 for t in tried if not t.get("starter")), "ai_note": ai_note,
             "accepted": accepted, "saved_total": saved, "added": added,
             "suspect": sum(1 for t in tried if t.get("suspect")),
+            "deflated": sum(1 for t in tried if t.get("deflated")), "trials_total": total_trials,
             "best": sorted([t for t in tried if not t.get("error") and not t.get("suspect")],
                            key=lambda t: -abs(t["all"].get("ic") or 0))[:5]}
 
@@ -535,7 +542,7 @@ async def save(new: List[Dict], theme: str, fields: Optional[Dict[str, Panel]] =
     for s in new:
         cur[s["formula"]] = {"formula": s["formula"], "name": s.get("name"), "idea": s.get("idea"),
                              "direction": s["direction"], "in": s["in"], "oos": s["oos"], "theme": theme,
-                             "method": METHOD,
+                             "method": METHOD, "dsr": s.get("dsr"),
                              "t": round(time.time())}
     keep = sorted(cur.values(), key=lambda s: -abs(s["oos"].get("ic") or 0))
     if fields is not None:
@@ -543,6 +550,51 @@ async def save(new: List[Dict], theme: str, fields: Optional[Dict[str, Panel]] =
     keep = keep[:MAX_SIGNALS]
     await data_store.put(KEY, keep)
     return len(keep)
+
+
+# ── multiple-testing correction (Bailey & López de Prado deflated Sharpe) ─────────
+def deflated_sharpe(observed: float, n_trials: int, sr_std: float, n_obs: int,
+                    skew: float = 0.0, kurt: float = 3.0) -> float:
+    """Probability that a per-period Sharpe (here: the daily IC information ratio) is real
+    skill after picking the best of ``n_trials`` (ml4t deflated-sharpe skill)."""
+    from statistics import NormalDist
+    nd = NormalDist()
+    n = max(2, n_trials)
+    g = 0.5772156649
+    e_max = sr_std * ((1 - g) * nd.inv_cdf(1 - 1 / n) + g * nd.inv_cdf(1 - 1 / (n * math.e)))
+    var = (1 - skew * observed + (kurt - 1) / 4 * observed ** 2) / max(1, n_obs - 1)
+    if var <= 0:
+        return 0.0
+    return nd.cdf((observed - e_max) / math.sqrt(var))
+
+
+def apply_dsr(tried: List[Dict], n_trials: int) -> None:
+    """Deflate every passing signal's in-sample IR against ALL formulas ever tried; a pass
+    must also reach DSR ≥ DSR_MIN. Writes t['dsr']; demotes the ones that fail."""
+    irs = [abs(t["in"]["ir"]) for t in tried if not t.get("error") and (t.get("in") or {}).get("ir") is not None]
+    if len(irs) < 3:
+        return
+    sd = _std(irs) or 0.0
+    for t in tried:
+        ins = t.get("in") or {}
+        if t.get("error") or ins.get("ir") is None:
+            continue
+        t["dsr"] = round(deflated_sharpe(abs(ins["ir"]), n_trials, sd, ins.get("days") or 0), 3)
+        if t.get("accepted") and t["dsr"] < DSR_MIN:
+            t["accepted"], t["direction"] = False, 0
+            t["deflated"] = f"DSR {t['dsr']} < {DSR_MIN} after {n_trials} formulas tried — likely luck"
+
+
+async def count_trials(new: int) -> int:
+    """Running total of formulas scored, across every run (failures included)."""
+    try:
+        from services import data_store
+        v, _ = await data_store.get(TRIALS_KEY)
+        total = int(v or 0) + new
+        await data_store.put(TRIALS_KEY, total)
+        return total
+    except Exception:
+        return new
 
 
 # ── de-duplication ────────────────────────────────────────────────────────────────
