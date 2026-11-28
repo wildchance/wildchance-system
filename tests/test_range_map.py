@@ -98,3 +98,16 @@ def test_wilson_lower_bound_keeps_small_samples_humble():
 def test_saturday_closes_the_crypto_week():
     sat = dt.date(2026, 12, 12)
     assert rm.wd(_day(sat, 1, 1, 1, 1)) == 4 and rm.wd(_day(sat + dt.timedelta(days=1), 1, 1, 1, 1)) == 0
+
+
+def test_monday_raids_sundays_range():
+    sun = dt.date(2026, 12, 6)
+    mk = lambda d, o, h, l, c: _day(d, o, h, l, c)                      # noqa: E731
+    days = [mk(sun, 100, 101, 99, 100), mk(sun + dt.timedelta(days=1), 100, 100.5, 98.5, 100.2)]
+    c = rm.conditions(days, [], tol=0.1)
+    assert "Mon swept Sun low & reclaimed" in c and "Mon broke Sun low" not in c
+    days[1] = mk(sun + dt.timedelta(days=1), 100, 102, 99.5, 101.5)
+    assert "Mon broke Sun high" in rm.conditions(days, [], 0.1)
+    days[1] = mk(sun + dt.timedelta(days=1), 100, 100.8, 99.2, 100)
+    assert "Mon inside Sun range" in rm.conditions(days, [], 0.1)
+    assert not any(x.startswith("Mon") for x in rm.conditions(days[1:], [], 0.1))   # no Sunday session

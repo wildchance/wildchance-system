@@ -207,6 +207,7 @@ def classify_week(days: List[Dict], trend: int, htf_hi: float, htf_lo: float, ex
 
 def conditions(days: List[Dict], prev_tail: List[Dict], tol: float) -> List[str]:
     """Confirmation conditions on the bars so far (no future bars):
+    Monday vs Sunday's range (swept & reclaimed / broken / inside) where a Sunday session exists;
     Tuesday's low/high: swept & reclaimed (failed sweep) · broken (closed through) ·
     retested & held · untested; and double / triple bottoms or tops at the week's extreme
     (touches within ``tol``, counting the previous week's last two days)."""
@@ -231,6 +232,23 @@ def conditions(days: List[Dict], prev_tail: List[Dict], tol: float) -> List[str]
             out.append("Tue high retested & held")
         else:
             out.append("Tue high untested")
+    # Sunday→Monday (crypto, or brokers with a Sunday session): did Monday raid Sunday's range?
+    raw = lambda b: dt.date.fromisoformat(str(b["d"])[:10]).weekday()      # noqa: E731
+    sun = [b for b in days if raw(b) == 6]
+    mon = [b for b in days if raw(b) == 0]
+    if sun and mon:
+        sl, sh = min(b["low"] for b in sun), max(b["high"] for b in sun)
+        ml, mh, mc = min(b["low"] for b in mon), max(b["high"] for b in mon), mon[-1]["close"]
+        if mc < sl:
+            out.append("Mon broke Sun low")
+        elif ml < sl:
+            out.append("Mon swept Sun low & reclaimed")
+        if mc > sh:
+            out.append("Mon broke Sun high")
+        elif mh > sh:
+            out.append("Mon swept Sun high & rejected")
+        if ml >= sl and mh <= sh:
+            out.append("Mon inside Sun range")
     pool = prev_tail[-2:] + days
     if len(pool) >= 2 and tol > 0:
         lo, hi = min(b["low"] for b in pool), max(b["high"] for b in pool)
