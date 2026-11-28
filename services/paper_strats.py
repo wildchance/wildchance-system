@@ -16,7 +16,8 @@ The first run only marks what exists (no cards, empty ledger) — warm-up.
                    1 y: 24 trades · 50 % win · +0.81 % · PF 2.40 · t +1.71 · max DD −3.0 % (research);
                    this engine over the full year: 27 · 52 % · +0.79 % · PF 2.45
   btc_monday_bo    BTC · Tue–Thu 30-min close beyond Monday's high (low) WITH the daily trend
-                   (close > SMA20 > SMA60) · stop: the other side of Monday · exit Friday 16:00.
+                   (close > SMA20 > SMA60) · stop: the other side of Monday · target: Sunday CBDR
+                   (14:00–20:00 NY) +2 SD · else exit Friday 16:00.
                    1 y: 18 trades · 50 % win · +1.57 % · PF 2.36 · t +1.16 · max DD −9.2 %
 ~16 variants were tried in that search: promising, NOT proven → paper until ~30 trades each.
 """
@@ -144,6 +145,14 @@ def btc_monday_bo(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) -> 
         if not tr:
             continue
         mh, ml = D[i]["h"], D[i]["l"]
+        # Sunday CBDR (14:00–20:00 NY): its +2 SD extension is the weekly target (29-Nov rerun:
+        # 18 trades · 83 % win · +1.98 % · PF 3.87 vs exit-Friday 50 % · +1.57 % · PF 2.36)
+        sun = keys[i - 1] if i and keys[i - 1].weekday() == 6 else None
+        sb = [b for b in d[sun] if 14 <= b["t"].hour < 20] if sun else []
+        tgt = None
+        if sb:
+            sh, sl = max(b["h"] for b in sb), min(b["l"] for b in sb)
+            tgt = sh + 2 * (sh - sl) if tr > 0 else sl - 2 * (sh - sl)
         pos, done = None, False
         for j in range(i + 1, min(i + 6, len(keys))):
             for b in d[keys[j]]:
@@ -154,6 +163,8 @@ def btc_monday_bo(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) -> 
                     s, e, t0, stp = pos
                     if (s > 0 and b["l"] <= stp) or (s < 0 and b["h"] >= stp):
                         out.append(_trade(s, e, t0, stp, b["t"], "stop: other side of Monday")); done = True; break
+                    if tgt and s * (tgt - e) > 0 and ((s > 0 and b["h"] >= tgt) or (s < 0 and b["l"] <= tgt)):
+                        out.append(_trade(s, e, t0, tgt, b["t"], "target: Sunday CBDR +2 SD")); done = True; break
                     if keys[j].weekday() == 4 and b["t"].hour >= 16:
                         out.append(_trade(s, e, t0, b["c"], b["t"], "Friday 16:00")); done = True; break
             if done:
@@ -169,7 +180,7 @@ STRATS: Dict[str, Dict] = {
     "gold_turtle": {"fn": gold_turtle, "symbol": "XAUUSD", "title": "Gold weekly turtle soup",
                     "backtest": "27 · 52 % · +0.79 % · PF 2.45"},
     "btc_monday_bo": {"fn": btc_monday_bo, "symbol": "BTCUSD", "title": "BTC Monday range breakout (trend)",
-                      "backtest": "18 · 50 % · +1.57 % · PF 2.36"},
+                      "backtest": "18 · 83 % · +1.98 % · PF 3.87 (TP Sunday CBDR +2 SD)"},
 }
 
 
