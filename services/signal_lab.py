@@ -506,7 +506,7 @@ async def run(theme: str = "momentum and mean reversion", rounds: int = 3, per_r
                  {"role": "user", "content": "Results (rank IC vs next-day return):\n" + _feedback(batch) +
                   f"\nKeep what works, fix errors, and give {per_round} NEW improved signals."}]
     accepted = [t for t in tried if t.get("accepted")]
-    saved = await save(accepted, theme)
+    saved = await save(accepted, theme, fields)
     _tilt_cache.update(t=0.0, v=None)
     return {"ok": True, "theme": theme, "markets": syms, "days": len(dates), "tried": len(tried),
             "ai_tried": sum(1 for t in tried if not t.get("starter")), "ai_note": ai_note,
@@ -524,7 +524,7 @@ async def load() -> List[Dict]:
                                         abs((s.get("oos") or {}).get("ic") or 0)) <= MAX_IC]
 
 
-async def save(new: List[Dict], theme: str) -> int:
+async def save(new: List[Dict], theme: str, fields: Optional[Dict[str, Panel]] = None) -> int:
     if not new:
         return len(await load())
     from services import data_store
@@ -534,16 +534,71 @@ async def save(new: List[Dict], theme: str) -> int:
                              "direction": s["direction"], "in": s["in"], "oos": s["oos"], "theme": theme,
                              "method": METHOD,
                              "t": round(time.time())}
-    keep = sorted(cur.values(), key=lambda s: -abs(s["oos"].get("ic") or 0))[:MAX_SIGNALS]
+    keep = sorted(cur.values(), key=lambda s: -abs(s["oos"].get("ic") or 0))
+    if fields is not None:
+        keep = dedupe(keep, fields)                           # one entry per signal family
+    keep = keep[:MAX_SIGNALS]
     await data_store.put(KEY, keep)
     return len(keep)
 
 
+# ── de-duplication ────────────────────────────────────────────────────────────────
+DUP_CORR = 0.9           # two signals ranking the markets this alike are one idea
+
+
+def _rank_rows(sig: Panel, days: int = 120) -> List[Optional[List[float]]]:
+    """Signed cross-sectional ranks for the last ``days`` rows (None when too few markets)."""
+    out = []
+    for row in sig[-days:]:
+        idx = [j for j, v in enumerate(row) if v is not None]
+        if len(idx) < MIN_CROSS:
+            out.append(None)
+            continue
+        rk = _ranks([row[j] for j in idx])
+        full = [None] * len(row)
+        for j, r in zip(idx, rk):
+            full[j] = r
+        out.append(full)
+    return out
+
+
+def similarity(a: List[Optional[List[float]]], b: List[Optional[List[float]]]) -> float:
+    """Mean daily rank correlation of two signals (−1..1)."""
+    cs = []
+    for ra, rb in zip(a, b):
+        if ra is None or rb is None:
+            continue
+        pairs = [(x, y) for x, y in zip(ra, rb) if x is not None and y is not None]
+        if len(pairs) >= MIN_CROSS:
+            c = _corr([x for x, _ in pairs], [y for _, y in pairs])
+            if c is not None:
+                cs.append(c)
+    return _mean(cs) if cs else 0.0
+
+
+def dedupe(signals: List[Dict], fields: Dict[str, Panel]) -> List[Dict]:
+    """Keep the strongest of each family: -ret, -rank(ret) and -demean(ret) are ONE signal and
+    must not get three votes. Signals are compared on their direction-adjusted daily ranks."""
+    kept, kept_ranks = [], []
+    for s in sorted(signals, key=lambda x: -abs((x.get("oos") or {}).get("ic") or 0)):
+        try:
+            rr = _rank_rows(evaluate(s["formula"], fields))
+        except FormulaError:
+            continue
+        d = s.get("direction") or 1
+        rr = [None if r is None else [None if v is None else d * v for v in r] for r in rr]
+        if any(similarity(rr, k) > DUP_CORR for k in kept_ranks):
+            continue
+        kept.append(s)
+        kept_ranks.append(rr)
+    return kept
+
+
 # ── votes ─────────────────────────────────────────────────────────────────────────
 def tilt_from(signals: List[Dict], fields: Dict[str, Panel], syms: List[str]) -> Dict[str, Dict]:
-    """Per market: mean over accepted signals of +1 (top third today) / −1 (bottom third)."""
+    """Per market: mean over DISTINCT accepted signals of +1 (top third today) / −1 (bottom third)."""
     votes: Dict[str, List[int]] = {s: [] for s in syms}
-    for s in signals:
+    for s in dedupe(signals, fields):
         try:
             row = evaluate(s["formula"], fields)[-1]
         except FormulaError:
