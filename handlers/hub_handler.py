@@ -1208,3 +1208,13 @@ async def _milestones_text(args):
 HANDLERS["milestones"] = _owner_cmd(_milestones_text)
 HANDLERS["milestone"] = _owner_cmd(_milestones_text)
 OWNER_COMMANDS += [("milestones", "10-year roadmap: progress + unlocked skills · /milestone done M4 (owner)")]
+
+
+async def _paper_text(args):
+    from services import data_store, paper_strats
+    st, _ = await data_store.get(paper_strats.KEY)
+    return paper_strats.text(dict(st or {}))
+
+
+HANDLERS["paper"] = _owner_cmd(_paper_text)
+OWNER_COMMANDS += [("paper", "Paper strategies: gold London breakout, gold turtle soup, BTC Monday breakout (owner)")]

@@ -444,6 +444,15 @@ async def milestones_view():
     return {"milestones": st, "unlocked": milestones.unlocked(st), "text": milestones.text(st)}
 
 
+@router.get("/paper")
+async def paper(run: bool = True, notify: bool = True):
+    """Paper strategies from the 29-Nov search: replay recent bars, card new opens / closes."""
+    from services import data_store, paper_strats
+    r = await paper_strats.run(notify=notify) if run else {}
+    st, _ = await data_store.get(paper_strats.KEY)
+    return {"strategies": r, "text": paper_strats.text(dict(st or {}))}
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""

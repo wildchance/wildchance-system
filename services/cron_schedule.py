@@ -153,6 +153,8 @@ def jobs() -> List[Job]:
         # gold weekly swing (paper): every completed 30-min bar, Monday map → Friday close
         Job("gold_weekly_a", NY, None, 2, ((G, "/ops/goldweekly"),), days=WEEKDAYS),
         Job("gold_weekly_b", NY, None, 32, ((G, "/ops/goldweekly"),), days=WEEKDAYS),
+        Job("paper_strats_a", NY, None, 4, ((G, "/ops/paper"),), days=WEEKDAYS),
+        Job("paper_strats_b", NY, None, 34, ((G, "/ops/paper"),), days=WEEKDAYS),
         Job("triple_barrier_labels", NY, (17,), 20, ((G, "/ops/labels?run=true"),), days=WEEKDAYS),
         # Currency strength matrix + today's rotation, before London
         Job("fx_strength_morning", UTC, (6,), 40, ((G, "/fx/strength?notify=true"),), days=WEEKDAYS),

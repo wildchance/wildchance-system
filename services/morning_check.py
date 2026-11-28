@@ -187,6 +187,13 @@ async def run(now: Optional[dt.datetime] = None) -> Dict:
                            await _cme(now.date()), await _spotter(), await _drift(), await _labels()]
     theses, waves = await _theses(), await _waves()
     try:
+        from services import data_store, paper_strats
+        pst, _ = await data_store.get(paper_strats.KEY)
+        for line in paper_strats.text(dict(pst or {})).splitlines()[1:]:
+            theses.append("   🧪" + line[1:])
+    except Exception:
+        pass
+    try:
         from services import data_store, gold_weekly_swing as gw
         st, _ = await data_store.get(gw.KEY)
         st = dict(st or gw.new_state())
