@@ -1174,3 +1174,13 @@ HANDLERS["ou"] = _owner_cmd(_ou_text)
 HANDLERS["pairs"] = _owner_cmd(_pairs_text)
 OWNER_COMMANDS += [("ou", "Mean reversion (OU) per market: half-life, mean, z (owner)"),
                    ("pairs", "Gold/silver, EUR/GBP, S&P/Nasdaq spread setups (owner)")]
+
+
+async def _goldweekly_text(args):
+    from services import data_store, gold_weekly_swing as gw
+    st, _ = await data_store.get(gw.KEY)
+    return gw.text(dict(st or gw.new_state()))
+
+
+HANDLERS["goldweekly"] = _owner_cmd(_goldweekly_text)
+OWNER_COMMANDS += [("goldweekly", "Gold weekly swing (paper): open trade + record (owner)")]
