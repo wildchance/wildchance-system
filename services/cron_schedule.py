@@ -150,6 +150,9 @@ def jobs() -> List[Job]:
         # drift watch before the checklist (alerts only on NEW drift); labels after the NY close
         Job("drift_watch", UTC, (6,), 45, ((G, "/ops/drift?notify=true"),), days=WEEKDAYS),
         Job("pairs_scan", UTC, (7,), 5, ((G, "/ops/pairs?notify=true"),), days=WEEKDAYS),
+        # gold weekly swing (paper): every completed 30-min bar, Monday map → Friday close
+        Job("gold_weekly_a", NY, None, 2, ((G, "/ops/goldweekly"),), days=WEEKDAYS),
+        Job("gold_weekly_b", NY, None, 32, ((G, "/ops/goldweekly"),), days=WEEKDAYS),
         Job("triple_barrier_labels", NY, (17,), 20, ((G, "/ops/labels?run=true"),), days=WEEKDAYS),
         # Currency strength matrix + today's rotation, before London
         Job("fx_strength_morning", UTC, (6,), 40, ((G, "/fx/strength?notify=true"),), days=WEEKDAYS),

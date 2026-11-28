@@ -186,6 +186,16 @@ async def run(now: Optional[dt.datetime] = None) -> Dict:
     checks: List[Check] = [await _system(), await _ea(now), _td(), await _ai(), await _errors(),
                            await _cme(now.date()), await _spotter(), await _drift(), await _labels()]
     theses, waves = await _theses(), await _waves()
+    try:
+        from services import data_store, gold_weekly_swing as gw
+        st, _ = await data_store.get(gw.KEY)
+        st = dict(st or gw.new_state())
+        rec, p = gw.record(st.get("closed") or []), st.get("pos")
+        theses.append(f"   🟡 Gold weekly swing: " + (f"{'LONG' if p['side'] > 0 else 'SHORT'} open @ {p['entry']:,.2f}"
+                                                     if p else "flat") + f" · paper record {rec.get('n', 0)} trades"
+                      + (f", {rec['win_pct']}% win, avg {rec['avg_pct']:+}%" if rec.get("n") else ""))
+    except Exception:
+        pass
     try:                                                  # range map for the thesis markets
         from services import range_map, thesis
         for sym in sorted(thesis.load()):

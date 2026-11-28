@@ -419,6 +419,15 @@ async def pairs(notify: bool = False):
     return out
 
 
+@router.get("/goldweekly")
+async def gold_weekly(run: bool = True, notify: bool = True):
+    """Gold weekly swing (paper): process new 30-min bars; card the owner on entries / exits."""
+    from services import data_store, gold_weekly_swing as gw
+    r = await gw.run(notify=notify) if run else {}
+    st, _ = await data_store.get(gw.KEY)
+    return {**r, "text": gw.text(dict(st or gw.new_state()))}
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""
