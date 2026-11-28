@@ -380,6 +380,14 @@ async def vol(symbol: str):
     return {"symbol": symbol, "vol": reg.get("vol"), "line": vol_regime.line(reg.get("vol"))}
 
 
+@router.get("/orderflow")
+async def orderflow():
+    """BTC Level-3 order flow: walls, spoofing, absorption, taker aggression (Bitstamp)."""
+    from services import orderflow_l3
+    r = orderflow_l3.status()
+    return {**r, "text": orderflow_l3.text(r)}
+
+
 @router.get("/morning")
 async def morning(notify: bool = False):
     """Routine morning checklist (also sent to the owner on weekdays before the London open)."""

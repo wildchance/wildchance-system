@@ -5,7 +5,11 @@ broker queue depend on the calendar date. Execution tests must not flip with the
 so the gate is pinned OFF here; tests that exercise it enable it explicitly.
 """
 
+import os
+
 import pytest
+
+os.environ.setdefault("L3_BTC_ENABLED", "false")      # no live Bitstamp stream inside tests
 
 
 @pytest.fixture(autouse=True)

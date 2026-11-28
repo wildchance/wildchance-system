@@ -1135,3 +1135,12 @@ HANDLERS["vol"] = _owner_cmd(_vol_text)
 OWNER_COMMANDS += [("drift", "Agents / Spotter signals that stopped working (owner)"),
                    ("labels", "Triple-barrier outcome of every EA setup + filter value (owner)"),
                    ("vol", "Volatility regime + stop/risk multipliers: /vol · /vol XAUUSD (owner)")]
+
+
+async def _flow_text(args):
+    from services import orderflow_l3
+    return orderflow_l3.text(orderflow_l3.status())
+
+
+HANDLERS["flow"] = _owner_cmd(_flow_text)
+OWNER_COMMANDS += [("flow", "BTC Level-3 order flow: walls, spoofing, absorption (owner)")]
