@@ -365,6 +365,11 @@ def build(bars: List[Dict], symbol: str = "") -> Dict:
     out["conditions"] = conditions(wk[-1]["days"], before, TOL_X * (w.get("expected") or 0))
     out["premium_discount"] = premium_discount(price, htf_hi, htf_lo)
     out["hit_rates"] = profile_hit_rates(bars)
+    try:                                                  # mean-reverting or trending right now?
+        from services import ou
+        out["ou"] = ou.fit_prices([b["close"] for b in bars])
+    except Exception:
+        out["ou"] = None
     return out
 
 
@@ -415,6 +420,9 @@ def text(r: Dict) -> str:
         dn = f"↓ {f(p['down_reach'])}{st(p.get('down_stall'))}" if p["down_reach"] < r["price"] else "↓ reached"
         tag = " — range EXCEEDED, extension mode" if (p["used_pct"] or 0) >= 100 else ""
         lines.append(f"{names[k]}: expected ≈{f(p['expected'])} · used {p['used_pct']}%{tag} · {up} · {dn}")
+    if r.get("ou"):
+        from services import ou as _ou
+        lines.append(_ou.line("OU", r["ou"]).replace("OU: ", "OU ", 1))
     pr = r["profile"]
     hr = r["hit_rates"].get(pr["name"])
     lines.append(f"🗓 Weekly profile: {pr['name']}" + (f" — held {round(100 * hr['hit'])}% of {hr['n']} past weeks"

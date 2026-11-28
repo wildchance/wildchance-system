@@ -172,6 +172,13 @@ def vote_orderflow(r: Optional[Dict], side: str) -> Dict:
     return _v("orderflow", v, why)
 
 
+def vote_meanrev(f: Optional[Dict], side: str) -> Dict:
+    """Ornstein–Uhlenbeck: in a reverting market stretched ≥ 1.5 σ, back the move toward the mean."""
+    from services.ou import vote
+    v, why = vote(f, side)
+    return _v("meanrev", v, why)
+
+
 def vote_spotter(t: Optional[Dict], side: str) -> Dict:
     """Spotter (signal lab): AI-found signals that passed in- AND out-of-sample rank-IC tests.
     Strong same-side tilt → FOR, strong opposite tilt → AGAINST, otherwise abstain."""
@@ -377,7 +384,12 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
         edge = await edge_v2.score_for(symbol)
     except Exception:
         pass
-    spot = waves = None
+    spot = waves = ouf = None
+    try:
+        from services import ou
+        ouf = await ou.for_symbol(symbol)
+    except Exception:
+        pass
     try:
         from services import signal_lab
         spot = await signal_lab.spotter(symbol)
@@ -394,7 +406,7 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
              vote_vix(vix, symbol, side), vote_seasonal(symbol, side),
              vote_plan(plans, side, price, tol),
              vote_mirofish(mf, side), vote_fundamentals(edge, side), vote_spotter(spot, side),
-             vote_elliott(waves, side)]
+             vote_elliott(waves, side), vote_meanrev(ouf, side)]
     if sym.startswith("BTC"):                             # Level-3 order flow exists for BTC only
         try:
             from services import orderflow_l3
