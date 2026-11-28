@@ -352,6 +352,17 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/morning")
+async def morning(notify: bool = False):
+    """Routine morning checklist (also sent to the owner on weekdays before the London open)."""
+    from services import morning_check
+    r = await morning_check.run()
+    if notify:
+        from services.owner_notify import send
+        r["sent"] = await send(r["text"])
+    return r
+
+
 @router.get("/backup")
 async def backup(send: bool = False):
     """gzip'd JSON of the research tables (download), or ?send=true → owner's Telegram."""

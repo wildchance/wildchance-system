@@ -1078,3 +1078,20 @@ async def waves_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 HANDLERS["waves"] = waves_cmd
 OWNER_COMMANDS += [("waves", "Elliott wave scout: /waves (all) · /waves BTCUSD (owner)")]
+
+
+async def checklist_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Owner: /checklist — the routine morning checklist on demand (also automatic 07:15 London)."""
+    if not is_owner(update):
+        await _reply(update, denied_text(update))
+        return
+
+    async def go():
+        from services import morning_check
+        r = await morning_check.run()
+        await update.message.reply_text(r["text"])
+    await _guard(update, go)
+
+
+HANDLERS["checklist"] = checklist_cmd
+OWNER_COMMANDS += [("checklist", "Routine checklist: system, EA, AI, CME, Spotter, theses, waves (owner)")]

@@ -145,6 +145,8 @@ def jobs() -> List[Job]:
         Job("deal_watch", UTC, (1, 5, 9, 13, 17, 21), 25, ((G, "/ops/deals/check"),)),
         # Daily health digest (crashes, failed / slow jobs, failed sends, swallowed errors) → owner
         Job("errors_digest", UTC, (5,), 50, ((G, "/ops/errors/digest?notify=true"),)),
+        # routine morning checklist, before the London open (07:15 London time, DST-aware)
+        Job("morning_checklist", LDN, (7,), 15, ((G, "/ops/morning?notify=true"),), days=WEEKDAYS),
         # Currency strength matrix + today's rotation, before London
         Job("fx_strength_morning", UTC, (6,), 40, ((G, "/fx/strength?notify=true"),), days=WEEKDAYS),
         # Economic calendar — refresh 4×/day, learn each release's move nightly, week card Sunday
