@@ -248,6 +248,7 @@ async def ai_log_view(limit: int = 200, format: str = "json"):
 async def telegram_status():
     """Why the bot is silent: Telegram's own view of our webhook (token never shown)."""
     from routes import telegram_routes as tr
+    from handlers import hub_handler as hub
     if tr.application is None:
         return {"ok": False, "reason": "TELEGRAM_BOT_TOKEN / BOT_TOKEN not set on this server — bot disabled"}
     try:
@@ -274,7 +275,9 @@ async def telegram_status():
             "last_error": info.last_error_message,
             "last_error_at": last.astimezone(_dt.timezone.utc).isoformat() if last else None,
             "this_service": me_url or None, "pinned": bool(tr.PINNED_WEBHOOK),
-            "secret_set": bool(tr.WEBHOOK_SECRET), "problems": problems}
+            "secret_set": bool(tr.WEBHOOK_SECRET), "problems": problems,
+            "owner_ids_from_env": len(hub.env_owner_ids()), "owner_ids_effective": len(hub.owner_ids()),
+            "server": hub.server_tag()}
 
 
 @router.post("/telegram/reset")

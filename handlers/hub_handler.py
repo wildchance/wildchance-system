@@ -31,11 +31,42 @@ OWNER_COMMANDS = [("open", "Open signals + exposure (owner)"), ("health", "Error
                   ("audit", "Data audit (owner)")]
 
 
-def owner_ids() -> set:
-    """OWNER_CHAT_ID may be one id or several (comma / space separated); quotes and
-    spaces pasted into Render are ignored."""
+_STORED_IDS: set = set()          # last known owner ids from the DB (fallback when the env var is missing)
+OWNER_IDS_KEY = "owner_ids"
+
+
+def env_owner_ids() -> set:
     raw = OWNER_CHAT_ID.replace('"', "").replace("'", "")
     return {x.strip() for x in raw.replace(",", " ").split() if x.strip()}
+
+
+def owner_ids() -> set:
+    """OWNER_CHAT_ID may be one id or several (comma / space separated); quotes and
+    spaces pasted into Render are ignored. If a server starts without it, the ids the
+    last correctly-configured server saved in the database are used instead."""
+    return env_owner_ids() or set(_STORED_IDS)
+
+
+async def sync_owner_ids() -> None:
+    """Startup: save OWNER_CHAT_ID to the DB when set, else load the saved ids."""
+    try:
+        from services import data_store
+        env = env_owner_ids()
+        if env:
+            await data_store.put(OWNER_IDS_KEY, sorted(env))
+        else:
+            v, _ = await data_store.get(OWNER_IDS_KEY)
+            _STORED_IDS.update(str(x) for x in (v or []))
+    except Exception as e:
+        print(f"[telegram] owner ids not synced: {e}")
+
+
+def server_tag() -> str:
+    """Which server answered (two Render services sharing one bot token look identical)."""
+    import os
+    name = os.environ.get("RENDER_SERVICE_NAME") or os.environ.get("RENDER_EXTERNAL_HOSTNAME") or "local"
+    commit = (os.environ.get("RENDER_GIT_COMMIT") or "")[:7]
+    return f"{name}{' @' + commit if commit else ''}"
 
 
 def is_owner(update: Update) -> bool:
@@ -54,12 +85,13 @@ def denied_text(update: Update) -> str:
     eu = getattr(update, "effective_user", None)
     user = eu.id if eu else "?"
     # setting names in `code` so Markdown does not turn OWNER_CHAT_ID's underscores into italics
+    srv = f"\nAnswered by server: `{server_tag()}`"
     if not owner_ids():
         return (f"🔒 Owner only — `OWNER_CHAT_ID` is not set on this server. Your user id is `{user}`: "
                 "Render → wildchance-system → Environment → add `OWNER_CHAT_ID` = that number → Save "
-                "(it redeploys).")
+                "(it redeploys)." + srv)
     return (f"🔒 Owner only. This chat id: `{chat}` · your user id: `{user}`. "
-            "If this is you, set `OWNER_CHAT_ID` in Render to your user id (no spaces or quotes) and redeploy.")
+            "If this is you, set `OWNER_CHAT_ID` in Render to your user id (no spaces or quotes) and redeploy." + srv)
 
 
 async def _reply(update: Update, text: str) -> None:
