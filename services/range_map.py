@@ -205,7 +205,8 @@ def classify_week(days: List[Dict], trend: int, htf_hi: float, htf_lo: float, ex
             "note": "range-bound week — stops on both sides; trade the edges or stand aside"}
 
 
-def conditions(days: List[Dict], prev_tail: List[Dict], tol: float) -> List[str]:
+def conditions(days: List[Dict], prev_tail: List[Dict], tol: float,
+               closes: Optional[List[float]] = None) -> List[str]:
     """Confirmation conditions on the bars so far (no future bars):
     Monday vs Sunday's range (swept & reclaimed / broken / inside) where a Sunday session exists;
     Tuesday's low/high: swept & reclaimed (failed sweep) · broken (closed through) ·
@@ -249,6 +250,10 @@ def conditions(days: List[Dict], prev_tail: List[Dict], tol: float) -> List[str]
             out.append("Mon swept Sun high & rejected")
         if ml >= sl and mh <= sh:
             out.append("Mon inside Sun range")
+    # 30-day momentum (29-Nov test: gold profiles held 79 % with it, 33 % against; BTC 52 % vs 41 %)
+    if closes and len(closes) > 31 and closes[-31]:
+        roc = closes[-1] / closes[-31] - 1
+        out.append("30d momentum up" if roc > 0 else "30d momentum down")
     pool = prev_tail[-2:] + days
     if len(pool) >= 2 and tol > 0:
         lo, hi = min(b["low"] for b in pool), max(b["high"] for b in pool)
@@ -296,7 +301,8 @@ def profile_hit_rates(bars: List[Dict], weeks: int = 104) -> Dict[str, Dict]:
         s = out.setdefault(c["name"], {"n": 0, "held": 0, "by_condition": {}})
         s["n"] += 1
         s["held"] += int(held)
-        for cond in conditions(days_to_wed, before, TOL_X * exp_rel * w["open"]):
+        for cond in conditions(days_to_wed, before, TOL_X * exp_rel * w["open"],
+                               [b["close"] for b in before + days_to_wed]):
             cs = s["by_condition"].setdefault(cond, {"n": 0, "held": 0})
             cs["n"] += 1
             cs["held"] += int(held)
@@ -362,7 +368,8 @@ def build(bars: List[Dict], symbol: str = "") -> Dict:
     htf_lo = min(b["low"] for b in before[-20:]) if before else price
     w = out["periods"].get("W") or {}
     out["profile"] = classify_week(wk[-1]["days"], _trend(bars), htf_hi, htf_lo, w.get("expected") or 0)
-    out["conditions"] = conditions(wk[-1]["days"], before, TOL_X * (w.get("expected") or 0))
+    out["conditions"] = conditions(wk[-1]["days"], before, TOL_X * (w.get("expected") or 0),
+                                   [b["close"] for b in bars])
     out["premium_discount"] = premium_discount(price, htf_hi, htf_lo)
     out["hit_rates"] = profile_hit_rates(bars)
     try:                                                  # mean-reverting or trending right now?
@@ -440,3 +447,102 @@ def text(r: Dict) -> str:
         lines.append(f"   weekly {k} likely in at {f(lvl)} (wick extreme)")
     lines.append("Reach = how far the period typically travels; stalls = SD levels off the opening box.")
     return "\n".join(lines)
+
+
+# ── Asian range projection (vol forecast × Asian box SD ladder) ──────────────────
+# 29-Nov test (382 days each): the forecast ATR14 ÷ Asian box ranks how far London/NY extend the
+# box — rank corr BTC +0.42, gold +0.27. Small-forecast days reach +2 SD 6–9 %, large ones 29–34 %.
+ASIA_START_H = 19                       # Asian box: 19:00–24:00 New York (previous evening)
+SESSION_END_H = 16                      # London + New York until 16:00 NY
+SD_LEVELS = (1, 2, 3, 4)
+
+
+def _ny_days(bars30: List[Dict]) -> Dict:
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    days: Dict = {}
+    for b in bars30:
+        days.setdefault(b["t"].astimezone(ny).date(), []).append(b)
+    return days
+
+
+def asian_history(bars30: List[Dict]) -> List[Tuple[float, float]]:
+    """(forecast units, realised extension in box units) for every past day with full data."""
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    days = _ny_days(bars30)
+    keys = sorted(days)
+    out = []
+    for i in range(15, len(keys)):
+        d, prev = keys[i], keys[i - 1]
+        box = [b for b in days[prev] if b["t"].astimezone(ny).hour >= ASIA_START_H]
+        sess = [b for b in days[d] if b["t"].astimezone(ny).hour < SESSION_END_H]
+        if len(box) < 6 or len(sess) < 10:
+            continue
+        bh, bl = max(b["high"] for b in box), min(b["low"] for b in box)
+        if bh <= bl:
+            continue
+        atr = sum(max(b["high"] for b in days[k]) - min(b["low"] for b in days[k]) for k in keys[i - 14:i]) / 14
+        ext = max(max(b["high"] for b in sess) - bh, bl - min(b["low"] for b in sess)) / (bh - bl)
+        out.append((atr / (bh - bl), ext))
+    return out
+
+
+def asian_projection(bars30: List[Dict], now=None) -> Optional[Dict]:
+    """Today's Asian box, today's forecast bucket and the historical odds of each SD reach."""
+    import datetime as _dt
+    from zoneinfo import ZoneInfo
+    ny = ZoneInfo("America/New_York")
+    now = (now or _dt.datetime.now(_dt.timezone.utc)).astimezone(ny)
+    days = _ny_days(bars30)
+    keys = sorted(days)
+    hist = asian_history([b for b in bars30 if b["t"].astimezone(ny).date() < now.date()])
+    if len(hist) < 30 or len(keys) < 16:
+        return None
+    today = now.date() if now.hour < ASIA_START_H else now.date() + _dt.timedelta(days=1)
+    prev = max((k for k in keys if k < today), default=None)
+    box = [b for b in days.get(prev, []) if b["t"].astimezone(ny).hour >= ASIA_START_H] if prev else []
+    if len(box) < 6:
+        return None
+    bh, bl = max(b["high"] for b in box), min(b["low"] for b in box)
+    past = [k for k in keys if k <= prev][-15:-1]
+    if len(past) < 14 or bh <= bl:
+        return None
+    atr = sum(max(b["high"] for b in days[k]) - min(b["low"] for b in days[k]) for k in past) / 14
+    units = atr / (bh - bl)
+    us = sorted(u for u, _ in hist)
+    t1, t2 = us[len(us) // 3], us[2 * len(us) // 3]
+    bucket = "small" if units < t1 else "large" if units >= t2 else "mid"
+    same = [e for u, e in hist if (u < t1 if bucket == "small" else u >= t2 if bucket == "large" else t1 <= u < t2)]
+    odds = {k: round(100 * sum(1 for e in same if e >= k) / len(same)) for k in SD_LEVELS}
+    r = bh - bl
+    return {"day": today.isoformat(), "box": [bl, bh], "forecast_units": round(units, 1), "bucket": bucket,
+            "odds": odds, "n": len(same), "days": len(hist),
+            "levels": {k: [round(bh + k * r, 5), round(bl - k * r, 5)] for k in SD_LEVELS}}
+
+
+_asia_cache: Dict[str, Tuple[float, Optional[Dict]]] = {}
+
+
+async def asia_for(symbol: str) -> Optional[Dict]:
+    """Cached 30 min; NOT used by the council gate (it loads 30-min bars)."""
+    sym = symbol.upper().replace("/", "").split(".")[0]
+    hit = _asia_cache.get(sym)
+    if hit and time.time() - hit[0] < 1800:
+        return hit[1]
+    try:
+        from services.gold_weekly_swing import _bars30
+        a = asian_projection(await _bars30(2000, sym))
+    except Exception:
+        a = None
+    _asia_cache[sym] = (time.time(), a)
+    return a
+
+
+def asia_text(a: Optional[Dict]) -> str:
+    if not a:
+        return "🌏 Asian range: not enough 30-min history yet"
+    lv = a["levels"]
+    return (f"🌏 Asian box {fmt(a['box'][0])}–{fmt(a['box'][1])} · today's forecast {a['bucket'].upper()} "
+            f"({a['forecast_units']}× the box)\n   odds of reaching (from {a['n']} similar days): "
+            + " · ".join(f"±{k} SD {a['odds'][k]}% ({fmt(lv[k][0])}/{fmt(lv[k][1])})" for k in SD_LEVELS))

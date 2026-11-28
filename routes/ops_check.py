@@ -393,7 +393,8 @@ async def range_view(symbol: str, force: bool = False):
     """Range map: expected D/W/M/Y reach (vol clustering) + SD stalls + ICT weekly profile."""
     from services import range_map
     r = await range_map.for_symbol(symbol, force)
-    return {**r, "text": range_map.text(r)}
+    a = await range_map.asia_for(symbol)
+    return {**r, "asia": a, "text": range_map.text(r) + "\n" + range_map.asia_text(a)}
 
 
 @router.get("/ou/{symbol}")

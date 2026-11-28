@@ -111,3 +111,31 @@ def test_monday_raids_sundays_range():
     days[1] = mk(sun + dt.timedelta(days=1), 100, 100.8, 99.2, 100)
     assert "Mon inside Sun range" in rm.conditions(days, [], 0.1)
     assert not any(x.startswith("Mon") for x in rm.conditions(days[1:], [], 0.1))   # no Sunday session
+
+
+def test_momentum_condition():
+    mon = dt.date(2026, 12, 7)
+    days = _week(mon, [(100, 101, 99, 100), (100, 100.5, 97, 99), (99, 102, 98.5, 101.5)])
+    up = rm.conditions(days, [], 0.3, closes=[90.0] * 25 + [95.0, 98, 100, 101, 102, 103, 104])
+    down = rm.conditions(days, [], 0.3, closes=[120.0] * 25 + [110.0, 108, 106, 105, 104, 103, 102])
+    assert "30d momentum up" in up and "30d momentum down" in down
+    assert not any(c.startswith("30d") for c in rm.conditions(days, [], 0.3, closes=[100.0] * 5))
+
+
+def test_asian_projection_buckets_and_odds():
+    import random
+    from zoneinfo import ZoneInfo
+    ny, rnd, bars, px = ZoneInfo("America/New_York"), random.Random(4), [], 100.0
+    start = dt.datetime(2026, 6, 1, 0, 0, tzinfo=ny)
+    for i in range(48 * 90):
+        t = start + dt.timedelta(minutes=30 * i)
+        vol = 0.0005 if t.hour >= 19 else 0.003 * (1 + (i // 48) % 3)       # quiet Asia, busy sessions
+        nxt = px * (1 + rnd.gauss(0, vol))
+        bars.append({"t": t.astimezone(dt.timezone.utc), "open": px, "high": max(px, nxt) * (1 + vol / 2),
+                     "low": min(px, nxt) * (1 - vol / 2), "close": nxt})
+        px = nxt
+    a = rm.asian_projection(bars, now=bars[-1]["t"])
+    assert a and a["bucket"] in ("small", "mid", "large") and a["n"] >= 10
+    assert a["odds"][1] >= a["odds"][2] >= a["odds"][3] >= a["odds"][4]
+    assert a["levels"][1][0] > a["box"][1] > a["box"][0] > a["levels"][1][1]
+    assert "Asian box" in rm.asia_text(a) and "not enough" in rm.asia_text(None)

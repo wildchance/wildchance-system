@@ -1148,7 +1148,8 @@ OWNER_COMMANDS += [("flow", "BTC Level-3 order flow: walls, spoofing, absorption
 
 async def _range_text(args):
     from services import range_map
-    return range_map.text(await range_map.for_symbol((args[0] if args else "XAUUSD").upper()))
+    sym = (args[0] if args else "XAUUSD").upper()
+    return range_map.text(await range_map.for_symbol(sym)) + "\n" + range_map.asia_text(await range_map.asia_for(sym))
 
 
 HANDLERS["range"] = _owner_cmd(_range_text)
