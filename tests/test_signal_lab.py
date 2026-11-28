@@ -57,7 +57,7 @@ def test_ai_loop_feeds_back_and_saves(monkeypatch):
     async def fake_panel():
         return sl.build_panel(_bars())
 
-    async def fake_save(new, theme):
+    async def fake_save(new, theme, fields=None):
         saved["new"] = new
         return len(new)
     monkeypatch.setattr(sl, "panel", fake_panel)
@@ -80,7 +80,7 @@ def test_starters_alone_when_ai_is_silent(monkeypatch):
     async def fake_panel():
         return sl.build_panel(_bars())
 
-    async def fake_save(new, theme):
+    async def fake_save(new, theme, fields=None):
         return len(new)
 
     async def silent(msgs):
@@ -142,3 +142,12 @@ def test_stale_close_artifact_disappears_with_open_to_open_returns():
     clean = [v for v in sl.daily_ic(sig, sl.forward_open_returns(f["open"])) if v is not None]
     assert sum(leak) / len(leak) > 0.15 and abs(sum(clean) / len(clean)) < 0.05
     assert not sl.score("-(close - low) / (high - low)", f)["accepted"]
+
+
+def test_same_idea_written_three_ways_counts_once(fields):
+    sigs = [{"formula": f, "direction": 1, "oos": {"ic": 0.07}} for f in ("-ret", "-rank(ret)", "-demean(ret)")]
+    sigs.append({"formula": "ts_return(close, 20)", "direction": 1, "oos": {"ic": 0.03}})
+    kept = sl.dedupe(sigs, fields)
+    assert [k["formula"] for k in kept] == ["-ret", "ts_return(close, 20)"]
+    t = sl.tilt_from(sigs, fields, [f"M{j}" for j in range(12)])
+    assert all(v["signals"] <= 2 for v in t.values())                 # 2 distinct ideas, not 4 votes

@@ -124,7 +124,8 @@ async def _spotter() -> Check:
         n = len(await signal_lab.load())
         if n == 0:
             return WARN, "Spotter", "no proven signals — /lab run mean reversion"
-        return OK, "Spotter", f"{n} proven signals voting"
+        distinct = max((v.get("signals", 0) for v in (await signal_lab.tilts()).values()), default=n)
+        return OK, "Spotter", f"{distinct} distinct signals voting ({n} in the library)"
     except Exception:
         return WARN, "Spotter", "library unavailable"
 
