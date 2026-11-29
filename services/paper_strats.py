@@ -176,11 +176,14 @@ def btc_monday_bo(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) -> 
 
 STRATS: Dict[str, Dict] = {
     "gold_london_bo": {"fn": gold_london_bo, "symbol": "XAUUSD", "title": "Gold London breakout of the Asian box",
-                       "backtest": "226 · 53 % · +0.12 % · PF 1.42"},
+                       "backtest": "226 · 53 % · +0.12 % · PF 1.42",
+                       "oos": "Aug 2020–Apr 2025: 644 · 44 % · −0.05 % · PF 0.84"},
     "gold_turtle": {"fn": gold_turtle, "symbol": "XAUUSD", "title": "Gold weekly turtle soup",
-                    "backtest": "27 · 52 % · +0.79 % · PF 2.45"},
+                    "backtest": "27 · 52 % · +0.79 % · PF 2.45",
+                    "oos": "Aug 2020–Apr 2025: 111 · 32 % · −0.02 % · PF 0.97"},
     "btc_monday_bo": {"fn": btc_monday_bo, "symbol": "BTCUSD", "title": "BTC Monday range breakout (trend)",
-                      "backtest": "18 · 83 % · +1.98 % · PF 3.87 (TP Sunday CBDR +2 SD)"},
+                      "backtest": "18 · 83 % · +1.98 % · PF 3.87 (TP Sunday CBDR +2 SD)",
+                      "oos": "Aug 2020–Oct 2025: 104 · 47 % · −0.83 % · PF 0.64"},
 }
 
 
@@ -253,7 +256,8 @@ def card(cfg: Dict, e: Dict, allst: Dict) -> str:
     side = "LONG" if e["side"] > 0 else "SHORT"
     if e["type"] == "open":
         return (f"🧪 Paper strategy · {cfg['title']}\n{'🔺' if e['side'] > 0 else '🔻'} {side} @ {e['entry']:,.2f}\n"
-                f"Backtest (1 y): {cfg['backtest']} — paper until ~30 trades")
+                f"Backtest (1 y): {cfg['backtest']} — paper until ~30 trades"
+                + (f"\n⚠️ Earlier years: {cfg['oos']} — the edge may belong to this regime only" if cfg.get("oos") else ""))
     return (f"🧪 Paper strategy · {cfg['title']}\nclosed {side} {e['entry']:,.2f} → {e['exit']:,.2f} = "
             f"{e['pnl_pct']:+.2f}% ({e['why']})")
 
@@ -265,5 +269,6 @@ def text(allst: Dict) -> str:
         rec = record(st.get("closed") or [])
         lines.append(f"• {cfg['title']} ({cfg['symbol']}): " + (f"{len(st.get('open_ids') or [])} open · " if st else "")
                      + (f"{rec['n']} closed · {rec['win_pct']}% win · avg {rec['avg_pct']:+}% · PF {rec['pf']}"
-                        if rec.get("n") else "no closed trades yet") + f" · backtest {cfg['backtest']}")
+                        if rec.get("n") else "no closed trades yet") + f" · backtest {cfg['backtest']}"
+                     + (f" · ⚠️ {cfg['oos']}" if cfg.get("oos") else ""))
     return "\n".join(lines)

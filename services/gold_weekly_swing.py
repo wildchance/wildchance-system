@@ -284,4 +284,6 @@ def text(st: Dict) -> str:
     lines.append(f"Re-entries: {ad.get('n', 0)}" + (f" · {ad['win_pct']}% win · avg {ad['avg_pct']:+}% · PF {ad['pf']}"
                                                     if ad.get("n") else "") + " (replay 18 · 50 % · +0.60 % · PF 2.44)")
     lines.append("Replay of this engine on 1 y of gold: 29 trades · 55 % win · +0.56 %/trade · PF 2.41")
+    lines.append("⚠️ Same engine Aug 2020–Apr 2025 (PAXG, spot hours): 125 trades · 32 % win · −0.12 %/trade · PF 0.71"
+                 " — the edge may belong to the current regime only; paper record decides")
     return "\n".join(lines)
