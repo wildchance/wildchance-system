@@ -159,6 +159,36 @@
      "pct_any": 4,
      "next": {}
     }
+   },
+   "q1_progress": {
+    "01-31": {
+     "n": 235,
+     "share_med": 0.63,
+     "share_p25": 0.463,
+     "high_set": 35,
+     "low_set": 44
+    },
+    "02-15": {
+     "n": 235,
+     "share_med": 0.754,
+     "share_p25": 0.555,
+     "high_set": 49,
+     "low_set": 55
+    },
+    "02-28": {
+     "n": 235,
+     "share_med": 0.848,
+     "share_p25": 0.681,
+     "high_set": 58,
+     "low_set": 60
+    },
+    "03-15": {
+     "n": 235,
+     "share_med": 1.0,
+     "share_p25": 0.867,
+     "high_set": 73,
+     "low_set": 78
+    }
    }
   },
   "risk": {
@@ -318,6 +348,36 @@
      "pct_any": 4,
      "next": {}
     }
+   },
+   "q1_progress": {
+    "01-31": {
+     "n": 93,
+     "share_med": 0.577,
+     "share_p25": 0.469,
+     "high_set": 35,
+     "low_set": 38
+    },
+    "02-15": {
+     "n": 93,
+     "share_med": 0.738,
+     "share_p25": 0.562,
+     "high_set": 44,
+     "low_set": 54
+    },
+    "02-28": {
+     "n": 93,
+     "share_med": 0.807,
+     "share_p25": 0.694,
+     "high_set": 58,
+     "low_set": 58
+    },
+    "03-15": {
+     "n": 93,
+     "share_med": 1.0,
+     "share_p25": 0.894,
+     "high_set": 72,
+     "low_set": 81
+    }
    }
   },
   "metals": {
@@ -471,6 +531,36 @@
      "n": 0,
      "pct_any": 0,
      "next": {}
+    }
+   },
+   "q1_progress": {
+    "01-31": {
+     "n": 52,
+     "share_med": 0.537,
+     "share_p25": 0.352,
+     "high_set": 27,
+     "low_set": 56
+    },
+    "02-15": {
+     "n": 52,
+     "share_med": 0.747,
+     "share_p25": 0.598,
+     "high_set": 35,
+     "low_set": 67
+    },
+    "02-28": {
+     "n": 52,
+     "share_med": 0.869,
+     "share_p25": 0.741,
+     "high_set": 54,
+     "low_set": 73
+    },
+    "03-15": {
+     "n": 52,
+     "share_med": 1.0,
+     "share_p25": 0.883,
+     "high_set": 71,
+     "low_set": 81
     }
    }
   }

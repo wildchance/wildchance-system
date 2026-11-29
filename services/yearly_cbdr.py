@@ -287,6 +287,52 @@ def runner_line(symbol: str, year: int, peak: Dict) -> Optional[str]:
     return f"🏃 {year} runner odds by Dec {year + 1} ({grp}, 2000–26): " + " | ".join(parts)
 
 
+def _odds_cell(symbol: str) -> Dict:
+    if not _odds:
+        runner_odds(symbol, 0.0)                            # loads the file
+    return ((_odds.get("groups") or {}).get(odds_group(symbol))) or {}
+
+
+def breadcrumbs(symbol: str, daily: Sequence[DatedOHLC], today: dt.date) -> Optional[Dict]:
+    """Jan–Mar: the provisional Q1 body box so far, and how much a box usually still grows
+    from this date (2000–26, by asset group). Two scenarios give the breadcrumb levels:
+    if today's low holds, a median-size final box tops near low + range_med; if the high
+    holds, it bottoms near high − range_med. Provisional — never a trade level by itself."""
+    if today > dt.date(today.year, 3, 31):
+        return None
+    part = [b for b in daily if b[0].year == today.year and b[0] <= today]
+    if len(part) < 5:
+        return None
+    lo, hi = min(min(b[1], b[4]) for b in part), max(max(b[1], b[4]) for b in part)
+    prog = _odds_cell(symbol).get("q1_progress") or {}
+    key = next((k for k in sorted(prog) if today <= dt.date(today.year, int(k[:2]), int(k[3:]))), None)
+    st = prog.get(key) if key else None
+    if not st or hi <= lo:
+        return {"year": today.year, "low": _r(symbol, lo), "high": _r(symbol, hi), "stats": None}
+    rng = hi - lo
+    med, wide = rng / max(st["share_med"], 0.05), rng / max(st["share_p25"], 0.05)
+    return {"year": today.year, "low": _r(symbol, lo), "high": _r(symbol, hi), "checkpoint": key, "stats": st,
+            "range_med": _r(symbol, med), "range_wide": _r(symbol, wide),
+            "if_low_holds": {"top_med": _r(symbol, lo + med), "top_wide": _r(symbol, lo + wide)},
+            "if_high_holds": {"bottom_med": _r(symbol, hi - med), "bottom_wide": _r(symbol, hi - wide)}}
+
+
+def breadcrumb_lines(symbol: str, bc: Optional[Dict]) -> List[str]:
+    if not bc:
+        return []
+    from routes.cbdr import px
+    out = [f"🍞 {bc['year']} box forming so far {px(symbol, bc['low'])}–{px(symbol, bc['high'])}"]
+    st = bc.get("stats")
+    if st:
+        out[0] += (f" · by {st and bc['checkpoint']} a box is usually {round(100 * st['share_med'])}% built "
+                   f"(high already in {st['high_set']}%, low {st['low_set']}% of years, n {st['n']})")
+        out.append(f"   if the low holds → top ≈ {px(symbol, bc['if_low_holds']['top_med'])} "
+                   f"(wide {px(symbol, bc['if_low_holds']['top_wide'])}) · if the high holds → bottom ≈ "
+                   f"{px(symbol, bc['if_high_holds']['bottom_med'])} (wide {px(symbol, bc['if_high_holds']['bottom_wide'])})")
+    out.append("   _provisional until March closes — last year's ladder and runner odds lead meanwhile_")
+    return out
+
+
 def lean(history: Optional[Dict]) -> Optional[str]:
     """Long-term direction of the asset from its yearly closes vs the Q1 box."""
     if not history:
@@ -590,7 +636,8 @@ def analyse(symbol: str, daily: Sequence[DatedOHLC], today: Optional[dt.date] = 
            "plan": plan(symbol, price, levels, cl, o),
            "ipda": [{"label": x["label"], "price": _r(symbol, x["price"])} for x in ipda
                     if x["label"].startswith("now")],
-           "history": history_stats(symbol)}
+           "history": history_stats(symbol),
+           "breadcrumbs": breadcrumbs(symbol, daily, today)}
     return res
 
 
@@ -653,6 +700,7 @@ def card(r: Dict) -> str:
         src = " ✍️" if y.get("source") not in (None, "computed") else ""
         lines.append(f"`{y['year']}`{src} box {px(s, y['box_low'])}–{px(s, y['box_high'])} · "
                      f"now at {y['position_dev']}{pk_txt}")
+    lines += breadcrumb_lines(s, r.get("breadcrumbs"))
     alive = [y for y in r["years"] if y["year"] >= max(x["year"] for x in r["years"]) - 1] if r["years"] else []
     for y in alive:                                       # anchors still alive (Apr Y → Dec Y+1)
         rl = runner_line(s, y["year"], y.get("peak") or {})
