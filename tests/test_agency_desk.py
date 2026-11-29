@@ -70,3 +70,10 @@ def test_run_keeps_previous_view_when_ai_is_down(monkeypatch):
     monkeypatch.setattr(ad, "ask_seat", ask)
     r = asyncio.run(ad.run(["XAUUSD"]))
     assert not r["markets"]["XAUUSD"]["ok"] and store["XAUUSD"]["consensus"]["bias"] == "SELL"
+
+
+def test_specialist_seat_by_asset_class():
+    assert ad.asset_group("XAU/USD") == "metals" and ad.asset_group("BTCUSD") == "crypto"
+    assert ad.asset_group("NAS100") == "indices" and ad.asset_group("EURUSD") == "fx"
+    assert ad.seats_for("XAUUSD")[-1] == "specialist" and len(ad.seats_for("XAUUSD")) == 4
+    assert "precious-metals" in ad.persona("specialist", "XAUUSD") and "DESK RULES" in ad.persona("specialist", "EURUSD")

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from decouple import config
 from sqlalchemy.ext.asyncio import AsyncSession
 from database.db import get_db
+from services import account
 from services import candlerange_service as crs
 from services import gold_positions as gp
 from services import trade_executor as te
@@ -42,8 +43,8 @@ async def candlerange(symbol: str, price: Optional[float] = Query(None)):
 @router.post("/crt")
 async def crt(symbols: str = Query(None),
               session: str = Query(None, description="asia | ny (default: by UTC hour)"),
-              balance: float = Query(5000, gt=0),
-              risk_usd: float = Query(20.0, gt=0),
+              balance: float = Query(account.BALANCE, gt=0),
+              risk_usd: float = Query(account.risk_usd(), gt=0),
               track: bool = Query(True, description="open a tracked gold position on a confirmed XAU/USD CRT"),
               execute: bool = Query(False, description="also enqueue an MT5 order on a confirmed CRT"),
               force: bool = Query(False),

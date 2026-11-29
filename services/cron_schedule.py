@@ -82,10 +82,10 @@ def jobs() -> List[Job]:
         # is complete. 22:00 UTC was 17:00 NY in winter: inside the thin open hour AND the
         # forming box, so the weekly gold swing scan was held every week.
         Job("weekly_review_sun", NY, (20,), 5, ((P, "/scorecard/weekly"),
-            (P, "/gold/scan?balance=5000&notify=true"), (P, "/cbdr/alert/XAU/USD?window=trade4"),
+            (P, "/gold/scan?notify=true"), (P, "/cbdr/alert/XAU/USD?window=trade4"),
             (P, "/gold/monitor"), (P, "/gold/scorecard/digest"), (P, "/gold/stratops/fit"),
             (P, "/yearly/alert")), days=(6,)),
-        Job("asia_accumulation", UTC, (2,), 0, ((P, "/gold/intraday?balance=5000&notify=true"),
+        Job("asia_accumulation", UTC, (2,), 0, ((P, "/gold/intraday?notify=true"),
             (P, "/gold/stratops/deploy")), days=WEEKDAYS),
         Job("crt_asia", UTC, (5,), 0, ((P, "/candlerange/crt?session=asia&execute=true"),), days=WEEKDAYS),
         Job("crt_ny", UTC, (17,), 0, ((P, "/candlerange/crt?session=ny&execute=true"),), days=WEEKDAYS),
@@ -103,12 +103,12 @@ def jobs() -> List[Job]:
             (P, "/gold/prelondon?track=true&execute=true"),
             (P, "/gold/zones/digest?touch_only=false"))),
         Job("london_open_0800", LDN, (8,), 0, ((P, "/gold/options/refresh"),
-            (P, "/gold/scan?balance=5000&notify=true"),
-            (P, "/gold/intraday?balance=5000&notify=true")), days=WEEKDAYS),
+            (P, "/gold/scan?notify=true"),
+            (P, "/gold/intraday?notify=true")), days=WEEKDAYS),
         Job("ny_open_0900", NY, (9,), 0, ((P, "/gold/options/refresh"),
-            (P, "/gold/scan?balance=5000&notify=true"), (P, "/gold/intraday?balance=5000&notify=true"),
+            (P, "/gold/scan?notify=true"), (P, "/gold/intraday?notify=true"),
             (P, "/gold/zones/digest?touch_only=false"), (P, "/gold/stratops/deploy")), days=WEEKDAYS),
-        Job("ny_am_0930", NY, (9,), 30, ((P, "/gold/intraday?balance=5000&require_distribution=true&notify=true"),),
+        Job("ny_am_0930", NY, (9,), 30, ((P, "/gold/intraday?require_distribution=true&notify=true"),),
             days=WEEKDAYS),
         Job("newday_0000ny", NY, (0,), 0, newday),
         # The CBDR box forms 14:00–20:00 NY (entries are held meanwhile); trade it once
@@ -151,6 +151,7 @@ def jobs() -> List[Job]:
         Job("drift_watch", UTC, (6,), 45, ((G, "/ops/drift?notify=true"),), days=WEEKDAYS),
         # Agency desk: AI analysts file their views (shadow seat) before London, NY and the Asia open
         Job("agency_desk", UTC, (6, 12, 21), 20, ((G, "/ops/agency?run=true"),)),
+        Job("rr_weekly", NY, (12,), 25, ((G, "/ops/rr?notify=true"),), days=(6,)),   # Sunday, after the backtests
         Job("pairs_scan", UTC, (7,), 5, ((G, "/ops/pairs?notify=true"),), days=WEEKDAYS),
         # gold weekly swing (paper): every completed 30-min bar, Monday map → Friday close
         Job("gold_weekly_a", NY, None, 2, ((G, "/ops/goldweekly"),), days=WEEKDAYS),

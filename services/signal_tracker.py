@@ -76,6 +76,11 @@ async def record(symbol: str, side: str, entry: float, stop: float, targets: Lis
                     (s["symbol"], s["side"], s["source"], round(s["entry"], 3)) and \
                     time.strftime("%Y-%m-%d", time.gmtime(r["sent_at"])) == day:
                 return r
+        try:                                              # risk-reward audit, frozen at send time
+            from services import rr_audit
+            s["audit"] = await rr_audit.audit_live(s["symbol"], s["side"], s["entry"], s["stop"], s["targets"])
+        except Exception:
+            pass
         rows.append(s)
         await _save(rows)
         from services import snapshots
