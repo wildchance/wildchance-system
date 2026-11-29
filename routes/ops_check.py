@@ -359,6 +359,23 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/agency")
+async def agency_desk(run: bool = False, notify: bool = False):
+    """AI analyst desk (shadow by default): run=true files fresh views (3 model calls per market);
+    always shows the stored views and how the 'agency' seat has graded on resolved cases."""
+    from services import agency_desk as ad, data_store
+    res = await ad.run(notify=notify) if run else None
+    store, _ = await data_store.get(ad.KEY)
+    grade = None
+    try:
+        from services import council_gate
+        grade = (await council_gate._agent_scores() or {}).get("agency")
+    except Exception:
+        pass
+    return {"mode": ad.MODE, "run": res, "views": store or {}, "grade": grade,
+            "text": ad.text(dict(store or {}), ad.MODE)}
+
+
 @router.get("/drift")
 async def drift_watch(notify: bool = False):
     """Council agents / Spotter signals that stopped working (alerts only on NEW drift)."""

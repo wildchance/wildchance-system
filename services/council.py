@@ -232,6 +232,17 @@ def vote_plan(plans: Optional[List[Dict]], side: str, price: Optional[float], to
     return _v("plan", 1 if p["side"] == side else -1, f"owner {p['side']} plan: {p['label']}")
 
 
+def vote_agency(view: Optional[Dict], side: str, now: Optional[dt.datetime] = None) -> Dict:
+    """Agency desk (AI analysts, filed on a schedule): ±1 only on a fresh 2-seat consensus."""
+    from services import agency_desk as ad
+    if not ad.fresh(view, now):
+        return _v("agency", 0, "no fresh desk view")
+    c = view.get("consensus") or {}
+    if c.get("bias") not in ("BUY", "SELL"):
+        return _v("agency", 0, f"desk {c.get('bias', 'NEUTRAL')} ({c.get('buys', 0)} buy / {c.get('sells', 0)} sell)")
+    return _v("agency", 1 if c["bias"] == side else -1, f"desk {c['bias']} ({c.get('buys', 0)} buy / {c.get('sells', 0)} sell)")
+
+
 def vote_mirofish(m: Optional[Dict], side: str) -> Dict:
     if not m or m.get("score") is None:
         return _v("mirofish", 0, "offline")
@@ -413,7 +424,16 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
             votes.append(vote_orderflow(orderflow_l3.status(), side))
         except Exception:
             pass
+    shadow: List[Dict] = []
+    try:                                                  # AI desk: cached view only, never a live call
+        from services import agency_desk as ad
+        if ad.MODE in ("live", "shadow"):
+            av = vote_agency(await ad.cached(symbol), side)
+            (votes if ad.MODE == "live" else shadow).append(av)
+    except Exception:
+        pass
     votes = apply_scores(votes, scores)
+    shadow = apply_scores(shadow, scores)
     d = decide(votes)
     base = BASE_RATE
     try:                                                  # triple-barrier: what this market really does
@@ -428,11 +448,13 @@ async def convene(symbol: str, side: str, yearly: Optional[Dict] = None,
     d.update(prob=pr["prob"], prob_enforced=cases >= PROB_MIN_CASES)
     if d["verdict"] == "GO" and d["prob_enforced"] and pr["prob"] < MIN_PROB:
         d.update(verdict="HOLD", need=f"weighted council P(TP1) {pr['prob']:.0%} < {MIN_PROB:.0%}")
-    return {"symbol": symbol, "side": side, **d}
+    return {"symbol": symbol, "side": side, **d, "shadow": shadow}
 
 
 def summary(c: Dict) -> str:
     icon = {1: "✅", -1: "❌", 0: "▫️"}
     p = (f" · P(TP1) {c['prob']:.0%}" + ("" if c.get("prob_enforced") else " (learning)")) if c.get("prob") is not None else ""
     return (f"🏛 Council *{c['verdict']}* ({c['for']} for / {c['against']} against{p}): "
-            + " ".join(f"{icon[v['vote']]}{v['agent']}" for v in c["votes"]))
+            + " ".join(f"{icon[v['vote']]}{v['agent']}" for v in c["votes"])
+            + "".join(f" · 👁{v['agent']} {'+' if v['vote'] > 0 else '−' if v['vote'] < 0 else '0'} (shadow)"
+                      for v in c.get("shadow") or []))
