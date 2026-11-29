@@ -235,6 +235,58 @@ def reach_pct(history: Optional[Dict], k: float) -> Optional[int]:
     return table.get(f"{t:g}")
 
 
+ODDS_JSON = str(config("YEARLY_ODDS_JSON", default="data/yearly_odds.json"))
+_odds: Dict = {}
+
+
+def odds_group(symbol: str) -> str:
+    s = _sym(symbol)
+    if s.startswith(("XAU", "XAG", "GOLD", "SILVER")):
+        return "metals"
+    if s.startswith(CRYPTO) or not s[:6].isalpha() or s.startswith(("NAS", "SPX", "US30", "US500", "DJI", "NDX", "DE40")):
+        return "risk"
+    return "fx"
+
+
+def runner_odds(symbol: str, reached: Optional[float], side: str = "up") -> Optional[Dict]:
+    """Once a projection has reached ``reached`` (box units), how often did it go on to the
+    next two half-steps before the anchor expired (Dec of the following year)? From
+    data/yearly_odds.json (16 markets, 2000 →, grouped by asset class)."""
+    if reached is None:
+        return None
+    if not _odds:
+        try:
+            import json
+            _odds.update(json.load(open(ODDS_JSON)))
+        except (OSError, ValueError):
+            return None
+    cell = ((_odds.get("groups") or {}).get(odds_group(symbol)) or {}).get(side) or {}
+    if side == "up":
+        k = max((float(x) for x in cell if float(x) <= reached + 1e-9), default=None)
+    else:
+        k = min((float(x) for x in cell if float(x) >= reached - 1e-9), default=None)
+    c = cell.get(f"{k:g}") if k is not None else None
+    if not c or not c.get("next") or c["n"] < 8:
+        return None
+    return {"group": odds_group(symbol), "from": k, "n": c["n"], "next": c["next"]}
+
+
+def runner_line(symbol: str, year: int, peak: Dict) -> Optional[str]:
+    """'🏃 2026 reached 3.5 → 4: 90% · 4.5: 80% (n 20, metals 2000–26)' — up and down."""
+    parts = []
+    for side, v in (("up", peak.get("up")), ("down", peak.get("down"))):
+        if v is None or (side == "up" and v < 1.5) or (side == "down" and v > -0.5):
+            continue
+        o = runner_odds(symbol, v, side)
+        if o:
+            parts.append(f"reached {label(o['from'])} → " + " · ".join(f"{k}: {p}%" for k, p in o["next"].items())
+                         + f" (n {o['n']})")
+    if not parts:
+        return None
+    grp = odds_group(symbol)
+    return f"🏃 {year} runner odds by Dec {year + 1} ({grp}, 2000–26): " + " | ".join(parts)
+
+
 def lean(history: Optional[Dict]) -> Optional[str]:
     """Long-term direction of the asset from its yearly closes vs the Q1 box."""
     if not history:
@@ -601,6 +653,11 @@ def card(r: Dict) -> str:
         src = " ✍️" if y.get("source") not in (None, "computed") else ""
         lines.append(f"`{y['year']}`{src} box {px(s, y['box_low'])}–{px(s, y['box_high'])} · "
                      f"now at {y['position_dev']}{pk_txt}")
+    alive = [y for y in r["years"] if y["year"] >= max(x["year"] for x in r["years"]) - 1] if r["years"] else []
+    for y in alive:                                       # anchors still alive (Apr Y → Dec Y+1)
+        rl = runner_line(s, y["year"], y.get("peak") or {})
+        if rl:
+            lines.append(rl)
     mg = r.get("magnet")
     if mg:
         lines.append(f"🧲 magnet: {mg['year']} mean {px(s, mg['mean'])} — crossed {mg['crosses']}× "
