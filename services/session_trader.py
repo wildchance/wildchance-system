@@ -251,6 +251,11 @@ async def run_one(symbol: str, notify: bool = False, now: Optional[dt.datetime] 
     s["gate_reasons"] = gate.get("reasons")
     out["setup"] = s
     if notify and gate.get("allow"):
+        from services import backtest
+        bg = await backtest.allowed("asia", symbol)
+        out["backtest"] = bg["reason"]
+        if not bg["allow"]:                              # proven-negative pair: no card, no record
+            return out
         from services import council_gate
         cg = await council_gate.check(symbol, side,
                                       style="reversion" if s["kind"] == "SWEEP" else "continuation")

@@ -41,7 +41,11 @@ async def backtest_all(engine: str = Query("z"), notify: bool = Query(False)):
             mark = "✅" if o in good else "⚠️" if (o["expectancy_r"] or 0) > 0 else "❌"
             lines.append(f"{mark} {o['symbol']}: {o['trades']} trades · win {o['win_rate_pct']}% · "
                          f"{o['expectancy_r']:+.2f}R/trade · DD {o['max_drawdown_r']}R"
-                         + (" · stable" if o.get("stable") else ""))
+                         + (" · stable" if o.get("stable") else "")
+                         + (" · 🚫 live alerts off" if bt.GATE_ON and not bt.verdict(o)["allow"] else ""))
+        if bt.GATE_ON:
+            lines.append(f"_🚫 = backtest gate: ≥ {bt.GATE_MIN_TRADES} trades and negative → no live {engine} alerts "
+                         f"until a weekly run turns positive_")
         await alert_once(f"bt:{engine}:{dt.date.today():%G-%V}", "\n".join(lines), ttl_hours=24 * 6)
     return {"engine": engine, "results": out}
 

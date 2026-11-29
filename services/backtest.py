@@ -24,6 +24,8 @@ import math
 from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo
 
+from decouple import config
+
 NY = ZoneInfo("America/New_York")
 
 
@@ -176,6 +178,34 @@ async def run(engine: str, symbol: str) -> Dict:
                                                              for s in ("BUY", "SELL")}}
     await data_store.put(f"backtest:{engine}:{symbol.upper().replace('/', '')}", res)
     return res
+
+
+GATE_ON = str(config("BACKTEST_GATE", default="true")).lower() in ("1", "true", "yes", "on")
+GATE_MIN_TRADES = int(config("BACKTEST_GATE_MIN_TRADES", default="100"))
+
+
+def verdict(res: Optional[Dict], min_trades: int = GATE_MIN_TRADES) -> Dict:
+    """Block an engine × symbol only on PROVEN negative edge: ≥ min_trades and expectancy < 0.
+    No result / too few trades → allowed (the weekly run must never switch an engine off by
+    missing data; the council gate still decides every trade)."""
+    if not res or not res.get("ok") or not res.get("trades"):
+        return {"allow": True, "reason": "no backtest yet"}
+    n, e = res["trades"], res.get("expectancy_r")
+    if n < min_trades or e is None:
+        return {"allow": True, "reason": f"backtest thin ({n} trades)"}
+    if e < 0:
+        return {"allow": False, "reason": f"backtest negative: {n} trades · {e:+.2f}R/trade · "
+                                          f"DD {res.get('max_drawdown_r')}R (to {res.get('to')})"}
+    return {"allow": True, "reason": f"backtest {e:+.2f}R/trade over {n} trades"}
+
+
+async def allowed(engine: str, symbol: str) -> Dict:
+    if not GATE_ON:
+        return {"allow": True, "reason": "backtest gate off"}
+    try:
+        return verdict(await edge(engine, symbol))
+    except Exception:
+        return {"allow": True, "reason": "backtest store unavailable"}
 
 
 async def edge(engine: str, symbol: str) -> Optional[Dict]:
