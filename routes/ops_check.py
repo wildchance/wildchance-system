@@ -201,12 +201,16 @@ async def freshness_view():
 
 
 @router.get("/ai")
-async def ai_status(test: bool = False):
+async def ai_status(test: bool = False, route: str = "auto"):
     """NVIDIA AI: is the key set, did the last call work, and why not (key never shown)."""
     from services import ai_sentiment as ai
     if test:
-        ai._down_until["t"] = 0.0                         # a manual test always really calls NVIDIA
-        await ai.ask_model([{"role": "user", "content": "Reply with the single word: ok"}])
+        ping = [{"role": "user", "content": "Reply with the single word: ok"}]
+        if route == "fallback":                           # test the backup route on its own
+            ai.LAST_ROUTE["route"] = "fallback" if await ai._ask_fallback(ping, "fast") else None
+        else:
+            ai._down_until["t"] = 0.0                     # a manual test always really calls NVIDIA
+            await ai.ask_model(ping)
     hint = None
     st, err = ai.LAST.get("status"), str(ai.LAST.get("error") or "")
     if st == "no key":
@@ -225,6 +229,9 @@ async def ai_status(test: bool = False):
     return {"key_set": bool(ai.NVIDIA_API_KEY), "model": ai.NVIDIA_MODEL, "last": ai.LAST, "hint": hint,
             "chains": {r: ai.models_for(r) for r in ai.MODEL_CHAINS},
             "nvidia_lists": len(ai._avail["ids"]),
+            "fallback": {"configured": bool(ai.fallback_url() and ai.AI_FALLBACK_MODELS),
+                         "models": ai.AI_FALLBACK_MODELS, "key_set": bool(ai.AI_FALLBACK_KEY), "last": ai.LAST_FALLBACK},
+            "answered_by": ai.LAST_ROUTE["route"],
             "chat_models_seen": ai.discovered_chat(ai._avail["ids"], "fast")[:15],
             "skipped_models": [m for m, t in ai._dead.items() if t > _t.time()]}
 

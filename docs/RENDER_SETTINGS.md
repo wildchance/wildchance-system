@@ -24,6 +24,9 @@ Make tokens with: `python -c "import secrets; print(secrets.token_urlsafe(32))"`
 | Setting | Status | Notes |
 |---|---|---|
 | `NVIDIA_API_KEY` | 🟠 | AI sentiment, Polymarket reading, macro brief. |
+| `AI_FALLBACK_URL` | ⚪ | Optional backup AI route (any OpenAI-compatible base URL), used only when NVIDIA gives no answer. Groq: `https://api.groq.com/openai/v1` · Gemini: `https://generativelanguage.googleapis.com/v1beta/openai` · OpenRouter: `https://openrouter.ai/api/v1` · or a self-hosted FreeLLMAPI. |
+| `AI_FALLBACK_KEY` | ⚪ | That provider's API key (secret — enter it in Render only). |
+| `AI_FALLBACK_MODEL` | ⚪ | Model id(s), comma-separated, tried in order — e.g. Groq `llama-3.3-70b-versatile`. Test with `/lab ai backup`. |
 | `NVIDIA_FAST_MODELS` | ⚪ | Optional. Comma list for the many small AI calls (default llama-3.3-70b → gpt-oss-20b → qwen3-32b → nemotron-nano-9b-v2). |
 | `NVIDIA_DEEP_MODELS` | ⚪ | Optional. Comma list for the macro brief (default gpt-oss-120b → nemotron-3-super-120b → deepseek-v3.1 → llama-3.3-70b). |
 | `NVIDIA_MODEL` | ⚪ | Optional pin tried first for every job — leave unset to use the chains. |

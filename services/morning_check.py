@@ -75,6 +75,8 @@ async def _ai() -> Check:
             return BAD, "AI", "NVIDIA_API_KEY missing in Render"
         ai._down_until["t"] = 0.0
         txt = await ai.ask_model([{"role": "user", "content": "Reply with the single word: ok"}])
+        if txt and ai.LAST_ROUTE.get("route") == "fallback":
+            return WARN, "AI", f"NVIDIA down — backup route answering ({ai.LAST_FALLBACK.get('model')}) · /lab ai"
         if txt:
             return OK, "AI", f"NVIDIA answering ({ai.LAST.get('model')})"
         return BAD, "AI", f"NVIDIA failed: {str(ai.LAST.get('error') or ai.LAST.get('status'))[:90]} — /lab ai"
