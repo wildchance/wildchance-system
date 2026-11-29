@@ -12,6 +12,7 @@ def _b(*rows):
 def test_seed_thesis_has_levels_and_both_options():
     assert TH["levels"] == {"floor": 3487, "pivot_low": 4084, "pivot_high": 4200, "line": 4340}
     assert {s["side"] for s in TH["scenarios"]} == {"BUY", "SELL"}
+    assert TH["macro"]["zones"][0]["key"] == 3243.5
 
 
 def test_legs_follow_price():
@@ -35,8 +36,8 @@ def test_evaluate_marks_scenarios_and_event():
     r = thesis.evaluate("XAUUSD", TH, _b((4120, 3900, 4000), (3600, 3450, 3460)), 3450,
                         today=dt.date(2026, 12, 8))
     st = {s["key"]: s["state"] for s in r["scenarios"]}
-    assert st == {"opt2": "confirmed", "opt1": "invalidated"}
-    assert next(s for s in r["scenarios"] if s["key"] == "opt2")["next_target"] == 3021
+    assert st == {"opt2": "confirmed", "opt1": "invalidated", "cycle": "watch"}
+    assert next(s for s in r["scenarios"] if s["key"] == "opt2")["next_target"] == 3243.5
     assert "FOMC in 1 day" in r["event"]
     t = thesis.text(r)
     assert "Best bias now: *SELL*" in t and "council GO" in t
@@ -83,3 +84,13 @@ def test_server_without_owner_id_does_not_steal_the_webhook(monkeypatch):
     assert run(tr.may_claim_webhook(Bot(""), "https://stray.onrender.com/telegram/webhook"))      # nobody has it
     monkeypatch.setenv("OWNER_CHAT_ID", "1992873132")
     assert run(tr.may_claim_webhook(Bot("https://stray.onrender.com/telegram/webhook"), main))   # main reclaims
+
+
+def test_dxy_thesis_reads_the_current_leg_and_macro_zone():
+    dxy = thesis.load()["DXY"]
+    r = thesis.evaluate("DXY", dxy, [{"d": "2026-11-30", "high": 104.3, "low": 103.6, "close": 104.0}], 104.0,
+                        today=dt.date(2026, 11, 30))
+    assert r["leg"]["leg"] == "bounce" and r["medium_bias"] == "SELL"     # rally into the peak zone, then down
+    assert r["macro"]["zones"][0]["pct_away"] == 1.2 and not r["macro"]["zones"][0]["inside"]
+    assert "105.21–107.52" in thesis.text(r) and "Checks:" in thesis.text(r)
+    assert thesis.leg(dxy, [], 110.5)["leg"] == "opt1_confirmed"            # no peak: thesis wrong

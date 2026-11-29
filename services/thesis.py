@@ -44,6 +44,11 @@ def _side_word(v: int) -> str:
     return "BUY" if v > 0 else "SELL" if v < 0 else "NEUTRAL"
 
 
+def _f(v: float) -> str:
+    """4,084 for gold/BTC, 105.21 for DXY/FX."""
+    return f"{v:,.0f}" if abs(v) >= 1000 else f"{v:,.2f}" if abs(v) >= 10 else f"{v:.4f}"
+
+
 def leg(th: Dict, bars: List[Dict], price: float) -> Dict:
     """Which leg of the thesis are we in? ``bars``: daily bars since the thesis date, oldest first."""
     lv = th["levels"]
@@ -52,22 +57,22 @@ def leg(th: Dict, bars: List[Dict], price: float) -> Dict:
     reached = any(b["high"] >= plo for b in bars) or price >= plo
     if any(c > line for c in closes):
         return {"leg": "opt1_confirmed", "short": 1, "medium": 1,
-                "text": f"closed above {line:,.0f} — Option 1 confirmed: wave 5 up, look for longs"}
+                "text": f"closed above {_f(line)} — Option 1 confirmed: wave 5 up, look for longs"}
     broke = [i for i, c in enumerate(closes) if c < floor]
     if broke:
         if reached:
             return {"leg": "final_leg", "short": -1, "medium": -1,
-                    "text": f"rejected at {plo:,.0f}-{phi:,.0f} and broke {floor:,.0f} — final leg down underway"}
+                    "text": f"rejected at {_f(plo)}-{_f(phi)} and broke {_f(floor)} — final leg down underway"}
         return {"leg": "early_break", "short": -1, "medium": -1,
-                "text": f"closed below {floor:,.0f} before reaching {plo:,.0f} — bounce failed, deeper leg now"}
+                "text": f"closed below {_f(floor)} before reaching {_f(plo)} — bounce failed, deeper leg now"}
     if plo <= price <= phi or (phi < price <= line):
         return {"leg": "decision", "short": 0, "medium": -1,
-                "text": f"in the decision zone {plo:,.0f}-{line:,.0f} — sell a rejection, flip only above {line:,.0f}"}
+                "text": f"in the decision zone {_f(plo)}-{_f(line)} — sell a rejection, flip only above {_f(line)}"}
     if reached:
         return {"leg": "rejected", "short": -1, "medium": -1,
-                "text": f"tagged {plo:,.0f}+ and fell back — Option 2 in play, sell rallies under {phi:,.0f}"}
+                "text": f"tagged {_f(plo)}+ and fell back — Option 2 in play, sell rallies under {_f(phi)}"}
     return {"leg": "bounce", "short": 1, "medium": -1,
-            "text": f"bounce leg from {floor:,.0f} toward {plo:,.0f}-{phi:,.0f} — buy dips above {floor:,.0f}, "
+            "text": f"bounce leg from {_f(floor)} toward {_f(plo)}-{_f(phi)} — buy dips above {_f(floor)}, "
                     f"then the sell zone"}
 
 
@@ -113,7 +118,9 @@ def evaluate(symbol: str, th: Dict, bars: List[Dict], price: float, edge: Option
     scen = []
     for s in th.get("scenarios") or []:
         state = "live"
-        if lg["leg"] == "opt1_confirmed":
+        if s.get("horizon"):                       # long-horizon view: never flipped by the short leg
+            state = "watch"
+        elif lg["leg"] == "opt1_confirmed":
             state = "confirmed" if s["side"] == "BUY" else "invalidated"
         elif lg["leg"] in ("final_leg", "early_break"):
             state = "confirmed" if s["side"] == "SELL" else "invalidated"
@@ -121,7 +128,17 @@ def evaluate(symbol: str, th: Dict, bars: List[Dict], price: float, edge: Option
         scen.append({**s, "state": state, "next_target": nxt})
     return {"symbol": symbol, "price": price, "title": th.get("title"), "count": th.get("count"),
             "since": th.get("since"), "leg": lg, "medium_bias": _side_word(lg["medium"]),
-            "best": best, "scenarios": scen, "event": event_note(th, today)}
+            "best": best, "scenarios": scen, "event": event_note(th, today), "macro": macro(th, price)}
+
+
+def macro(th: Dict, price: float) -> Optional[Dict]:
+    """The owner's long-horizon map: yearly zones (distance from price) + the checks that confirm it."""
+    m = th.get("macro")
+    if not m:
+        return None
+    zones = [{**z, "pct_away": round(100 * (z["key"] / price - 1), 1),
+              "inside": z["low"] <= price <= z["high"]} for z in m.get("zones") or []]
+    return {"zones": zones, "checks": m.get("checks") or []}
 
 
 def text(r: Dict) -> str:
@@ -134,10 +151,18 @@ def text(r: Dict) -> str:
              f"Medium term: {r['medium_bias']}"]
     for s in r["scenarios"]:
         icon = {"confirmed": "✅", "invalidated": "❌"}.get(s["state"], "•")
-        nt = f" · next {s['next_target']:,.0f}" if s.get("next_target") else ""
+        nt = f" · next {_f(s['next_target'])}" if s.get("next_target") else ""
         lines.append(f"{icon} {s['name']} ({s['state']}{nt})")
     if r.get("event"):
         lines.append(r["event"])
+    m = r.get("macro")
+    if m:
+        for z in m["zones"]:
+            lines.append(f"🗺️ {z['name']}: {z['low']:,.2f}–{z['high']:,.2f} "
+                         + ("(price inside)" if z["inside"] else f"(key {z['key']:,.2f}, {z['pct_away']:+.1f}%)")
+                         + f" · {z['odds']}")
+        if m["checks"]:
+            lines.append("Checks: " + " · ".join(m["checks"]))
     lines.append("Bias ≠ entry — trades still need a trigger + council GO.")
     return "\n".join(x for x in lines if x)
 

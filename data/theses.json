@@ -21,9 +21,11 @@
         "name": "Option 2 — bounce fails at 4084-4200, final leg to the channel bottom",
         "targets": [
           3487,
-          3021,
+          3243.5,
+          3121.7,
           2900,
-          2656
+          2700.5,
+          2632.7
         ]
       },
       {
@@ -36,12 +38,60 @@
           4700,
           5600
         ]
+      },
+      {
+        "key": "cycle",
+        "side": "BUY",
+        "weight": 0.0,
+        "horizon": "2027-2028",
+        "name": "Macro cycle — gold bottoms in the yearly −1/−1.5 zone (3,243 / 2,633–2,700) during 2027 while DXY peaks; new bull cycle when the Fed cuts into the 2028 election",
+        "targets": [
+          3786.6,
+          4329.6,
+          5415.7
+        ]
       }
     ],
     "sources": [
       "owner W1/MN Bollinger map 28-Nov",
-      "Elliott count (Option 1 / Option 2) 28-Nov"
-    ]
+      "Elliott count (Option 1 / Option 2) 28-Nov",
+      "owner macro view + yearly CBDR runner odds 29-Nov (Dec hike → gold −1/−1.5; DXY peak 2027-28; cuts into 2028)"
+    ],
+    "macro": {
+      "since": "2026-11-29",
+      "boxes": {
+        "2026": [
+          4329.6,
+          5415.7
+        ],
+        "2025": [
+          2632.7,
+          3121.7
+        ]
+      },
+      "zones": [
+        {
+          "name": "2026 −1 ≈ 2025 +1/+1.5",
+          "low": 3121.7,
+          "high": 3366.2,
+          "key": 3243.5,
+          "odds": "−1 reached by Dec 2027 in 72% of metals years (n 18)"
+        },
+        {
+          "name": "2026 −1.5 ≈ 2025 box low",
+          "low": 2632.7,
+          "high": 2700.5,
+          "key": 2700.5,
+          "odds": "−1.5 in 39%"
+        }
+      ],
+      "checks": [
+        "DXY reaches 105.2–107.5 (+2/+2.5) and fails to close above → dollar peak",
+        "gold weekly closes hold 3,240, or the 2,630–2,700 floor",
+        "Q1 2027 breadcrumbs: an early-Q1 low that holds near the zones",
+        "Fed turns to cuts (calendar) → gold cycle long, with the policy shift"
+      ]
+    }
   },
   "BTCUSD": {
     "since": "2026-11-22",
@@ -85,6 +135,72 @@
     "sources": [
       "Elliott 1W+1D count 28-Nov (invalidation 75,736.38)",
       "owner BTC weekly map 26-Nov"
+    ]
+  },
+  "DXY": {
+    "since": "2026-11-29",
+    "title": "Dollar: push to the yearly +2/+2.5 zone (105.2–107.5) on the Dec hike, peak during 2027, down into the 2028 cuts",
+    "count": "2026 Q1 box 95.97–100.59; price 104.0 = +1.74. Once DXY reached +1.5 it went on to +2 in 69% and +2.5 in 52% of FX/DXY years (n 124). Owner view: the hike cycle peaks the dollar, then cuts into the 2028 election turn it down — the mirror of the gold bottom.",
+    "levels": {
+      "floor": 100.59,
+      "pivot_low": 105.21,
+      "pivot_high": 107.52,
+      "line": 109.83
+    },
+    "event": {
+      "date": "2026-12-09",
+      "name": "FOMC"
+    },
+    "scenarios": [
+      {
+        "key": "peak",
+        "side": "SELL",
+        "weight": 0.6,
+        "name": "Peak in 105.2–107.5, then down — 2027 top, cuts into 2028",
+        "targets": [
+          102.9,
+          100.59,
+          95.97,
+          91.35
+        ]
+      },
+      {
+        "key": "no_peak",
+        "side": "BUY",
+        "weight": 0.4,
+        "name": "Closes above 109.83 (+3) — no peak yet, dollar trend continues",
+        "targets": [
+          109.83,
+          112.14
+        ]
+      }
+    ],
+    "macro": {
+      "since": "2026-11-29",
+      "boxes": {
+        "2026": [
+          95.97,
+          100.59
+        ]
+      },
+      "zones": [
+        {
+          "name": "yearly +2/+2.5 peak zone",
+          "low": 105.21,
+          "high": 107.52,
+          "key": 105.21,
+          "odds": "+2 in 69%, +2.5 in 52% (n 124)"
+        }
+      ],
+      "checks": [
+        "rejection (weekly close back under 105.2) inside the zone",
+        "gold holding its −1 zone at the same time",
+        "Fed cuts start → dollar leg down"
+      ]
+    },
+    "sources": [
+      "owner macro view 29-Nov",
+      "yearly CBDR runner odds (data/yearly_odds.json)"
     ]
   }
 }
