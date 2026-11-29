@@ -186,3 +186,43 @@ def test_slow_model_timeout_tries_next_without_global_cooldown(monkeypatch):
     monkeypatch.setattr(ai, "_avail", {"t": 0.0, "ids": []})
     assert run(ai.ask_model([{"role": "user", "content": "x"}], role="deep")) == "[]"
     assert seen == ["big/slow", "big/ok"] and ai._down_until["t"] == 0.0
+
+
+def test_backup_route_answers_when_nvidia_gives_nothing(monkeypatch):
+    seen = []
+
+    async def nvidia_down(messages, role="fast"):
+        return None
+    monkeypatch.setattr(ai, "_ask_nvidia", nvidia_down)
+    monkeypatch.setattr(ai, "AI_FALLBACK_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(ai, "AI_FALLBACK_KEY", "k")
+    monkeypatch.setattr(ai, "AI_FALLBACK_MODELS", ["first/model", "second/model"])
+    replies = [_Resp(200, {"choices": [{"message": {"content": ""}}]}),             # empty → next model
+               _Resp(200, {"choices": [{"message": {"content": "<think>x</think> bullish"}}]})]
+
+    class C:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, headers=None, json=None):
+            seen.append((url, json["model"], headers.get("Authorization")))
+            return replies.pop(0)
+    monkeypatch.setattr(httpx, "AsyncClient", C)
+    assert run(ai.ask_model([{"role": "user", "content": "gold?"}])) == "bullish"
+    assert seen[0][0] == "https://api.groq.com/openai/v1/chat/completions" and seen[0][2] == "Bearer k"
+    assert [m for _, m, _ in seen] == ["first/model", "second/model"]
+    assert ai.LAST_ROUTE["route"] == "fallback" and ai.LAST_FALLBACK["ok"] and ai.LAST_FALLBACK["model"] == "second/model"
+
+
+def test_no_backup_configured_returns_none(monkeypatch):
+    async def nvidia_down(messages, role="fast"):
+        return None
+    monkeypatch.setattr(ai, "_ask_nvidia", nvidia_down)
+    monkeypatch.setattr(ai, "AI_FALLBACK_URL", "")
+    assert run(ai.ask_model([{"role": "user", "content": "x"}])) is None and ai.fallback_url() is None

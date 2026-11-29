@@ -210,7 +210,70 @@ def models_for(role: str) -> List[str]:
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 
 
+# ── backup route: any OpenAI-compatible endpoint (Groq, Gemini's OpenAI endpoint, OpenRouter,
+# a self-hosted FreeLLMAPI …), tried only when the whole NVIDIA chain gives no answer ─────────
+AI_FALLBACK_URL = (config("AI_FALLBACK_URL", default="") or "").strip().rstrip("/")
+AI_FALLBACK_KEY = config("AI_FALLBACK_KEY", default=None)
+AI_FALLBACK_MODELS = [m.strip() for m in str(config("AI_FALLBACK_MODEL", default="") or "").split(",") if m.strip()]
+LAST_FALLBACK = {"ok": None, "status": None, "error": None, "model": None, "t": 0.0}
+LAST_ROUTE = {"route": None}
+
+
+def fallback_url() -> Optional[str]:
+    if not AI_FALLBACK_URL:
+        return None
+    return AI_FALLBACK_URL if AI_FALLBACK_URL.endswith("/chat/completions") else AI_FALLBACK_URL + "/chat/completions"
+
+
+async def _ask_fallback(messages: List[Dict], role: str) -> Optional[str]:
+    import time as _t
+    url = fallback_url()
+    if not url or not AI_FALLBACK_MODELS:
+        return None
+    for model in AI_FALLBACK_MODELS:
+        t0 = _t.time()
+        try:
+            async with httpx.AsyncClient(timeout=30 if role == "fast" else DEEP_TIMEOUT_S) as c:
+                r = await c.post(url, headers={"Authorization": f"Bearer {AI_FALLBACK_KEY}"} if AI_FALLBACK_KEY else {},
+                                 json={"model": model, "messages": messages, "temperature": 0.1,
+                                       "max_tokens": 300 if role == "fast" else 3000})
+        except Exception as e:
+            LAST_FALLBACK.update(ok=False, status="network", error=f"{type(e).__name__}"[:120], model=model, t=_t.time())
+            continue
+        if r.status_code != 200:
+            LAST_FALLBACK.update(ok=False, status=r.status_code, error=r.text[:160], model=model, t=_t.time())
+            continue
+        try:
+            txt = _THINK.sub("", r.json()["choices"][0]["message"]["content"] or "").strip()
+        except Exception as e:
+            LAST_FALLBACK.update(ok=False, status=200, error=f"unexpected reply: {e}"[:120], model=model, t=_t.time())
+            continue
+        if not txt:
+            LAST_FALLBACK.update(ok=False, status=200, error="empty reply", model=model, t=_t.time())
+            continue
+        LAST_FALLBACK.update(ok=True, status=200, error=None, model=model, t=_t.time())
+        try:
+            from services import ai_log
+            await ai_log.record(role, f"fallback:{model}", messages, txt, (_t.time() - t0) * 1000)
+        except Exception:
+            pass
+        return txt
+    return None
+
+
 async def ask_model(messages: List[Dict], role: str = "fast") -> Optional[str]:
+    """NVIDIA first; when its whole chain gives no answer (no key, cooling down, timeouts,
+    rate limit, retired models), the OpenAI-compatible backup route (AI_FALLBACK_*). Never raises."""
+    txt = await _ask_nvidia(messages, role)
+    if txt:
+        LAST_ROUTE["route"] = "nvidia"
+        return txt
+    txt = await _ask_fallback(messages, role)
+    LAST_ROUTE["route"] = "fallback" if txt else None
+    return txt
+
+
+async def _ask_nvidia(messages: List[Dict], role: str = "fast") -> Optional[str]:
     """Chat completion on NVIDIA's API. Never raises; the reason for a failure is kept in LAST
     (shown at /ops/ai) and a failing API is skipped for 15 min so pages don't hang on it."""
     import time as _t

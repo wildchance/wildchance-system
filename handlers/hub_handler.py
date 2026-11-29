@@ -1010,14 +1010,31 @@ async def lab_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         from services import signal_lab as sl
         if args and args[0].lower() == "ai":
             from routes.ops_check import ai_status
-            r = await ai_status(test=True)
+            backup = len(args) > 1 and args[1].lower() in ("backup", "fallback")
+            r = await ai_status(test=True, route="fallback" if backup else "auto")
+            if backup:
+                fb = r.get("fallback") or {}
+                fl = fb.get("last") or {}
+                await update.message.reply_text(
+                    "🛟 Backup route not set — add AI_FALLBACK_URL, AI_FALLBACK_KEY, AI_FALLBACK_MODEL in Render"
+                    if not fb.get("configured") else
+                    (f"✅ Backup route works — {fl.get('model')}" if fl.get("ok") else
+                     f"❌ Backup route failed ({fl.get('status')}): {str(fl.get('error') or '')[:150]}"))
+                return
             last = r.get("last") or {}
+            fb = r.get("fallback") or {}
+            fbl = fb.get("last") or {}
+            fb_line = ("\n🛟 Backup route: not set (AI_FALLBACK_URL / AI_FALLBACK_KEY / AI_FALLBACK_MODEL)"
+                       if not fb.get("configured") else
+                       f"\n🛟 Backup route: {', '.join(fb.get('models') or [])} · "
+                       + ("✅ answered this test" if r.get("answered_by") == "fallback" else
+                          f"last {'✅ ok' if fbl.get('ok') else ('❌ ' + str(fbl.get('status')) + ' ' + str(fbl.get('error') or '')[:80]) if fbl.get('status') else 'not used yet'}"))
             msg = (f"✅ NVIDIA AI works — model {last.get('model')}" if last.get("ok") else
                    f"❌ NVIDIA AI failed ({last.get('status')}): {last.get('error') or ''}\n"
                    f"{r.get('hint') or ''}") + ("" if r.get("key_set") else "\n(no NVIDIA_API_KEY on the server)") + \
                 (f"\nNVIDIA serves {r.get('nvidia_lists')} models; chat ones seen: "
                  + ", ".join(r.get("chat_models_seen") or [])[:600] if not last.get("ok") else "")
-            await update.message.reply_text(msg)
+            await update.message.reply_text(msg + fb_line)
             return
         if args and args[0].lower() == "run":
             theme = " ".join(args[1:]).strip() or "mean reversion"
