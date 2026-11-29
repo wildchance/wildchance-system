@@ -1186,6 +1186,9 @@ async def _desk_text(args):
 async def _rr_text(args):
     """/rr — planned vs banked R per engine (28 d) + the audit of every open trade."""
     from services import rr_audit, signal_tracker, account
+    if args and args[0].lower() == "resetpeak":            # after a withdrawal: peak = current equity
+        r = await account.reset_peak()
+        return f"💼 Peak reset to ${r['peak']:,.2f} — drawdown brake measured from here" if r["ok"] else f"⚠️ {r['reason']}"
     days = int(args[0]) if args and args[0].isdigit() else 28
     rows = await signal_tracker._load()
     st = await account.status()
@@ -1198,7 +1201,7 @@ async def _rr_text(args):
 
 
 HANDLERS["rr"] = _owner_cmd(_rr_text)
-OWNER_COMMANDS += [("rr", "Risk-reward audit + account risk: /rr · /rr 90 (owner)")]
+OWNER_COMMANDS += [("rr", "Risk-reward audit + account risk: /rr · /rr 90 · /rr resetpeak after a withdrawal (owner)")]
 
 
 HANDLERS["desk"] = _owner_cmd(_desk_text)

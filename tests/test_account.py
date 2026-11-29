@@ -64,3 +64,23 @@ def test_rr_audit_flags_and_weekly():
              "hits": [], "source": "z-setup", "filled": True}]
     w = rr_audit.weekly(rows, 28, now)["z-setup"]
     assert w["n"] == 2 and w["tp1_hit_pct"] == 50 and w["plan_tp1_r"] == 1.5 and w["banked_r"] == -0.12
+
+
+def test_reset_peak(monkeypatch):
+    from routes import bridge
+    from services import data_store
+    store = {"account_peak": {"9": 30000.0}}
+
+    async def get(k):
+        return store.get(k), None
+
+    async def put(k, v):
+        store[k] = v
+    monkeypatch.setattr(data_store, "get", get)
+    monkeypatch.setattr(data_store, "put", put)
+    bridge._accounts.clear()
+    bridge._accounts["9"] = {"login": 9, "equity": 25000.0, "open_positions": 0,
+                             "received_utc": dt.datetime.now(dt.timezone.utc).isoformat()}
+    assert asyncio.run(acct.reset_peak())["peak"] == 25000.0 and store["account_peak"]["9"] == 25000.0
+    assert not asyncio.run(acct.status())["brake"]
+    bridge._accounts.clear()
