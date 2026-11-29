@@ -226,3 +226,37 @@ def test_no_backup_configured_returns_none(monkeypatch):
     monkeypatch.setattr(ai, "_ask_nvidia", nvidia_down)
     monkeypatch.setattr(ai, "AI_FALLBACK_URL", "")
     assert run(ai.ask_model([{"role": "user", "content": "x"}])) is None and ai.fallback_url() is None
+
+
+def test_backup_route_skips_a_retired_model_and_uses_the_live_list(monkeypatch):
+    posted = []
+
+    async def nvidia_down(messages, role="fast"):
+        return None
+
+    class C:
+        def __init__(self, *a, **k):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url, headers=None):
+            assert url == "https://api.groq.com/openai/v1/models"
+            return _Resp(200, {"data": [{"id": "whisper-large-v3"}, {"id": "llama-4-scout-17b"}, {"id": "qwen3-32b"}]})
+
+        async def post(self, url, headers=None, json=None):
+            posted.append(json["model"])
+            return _Resp(200, {"choices": [{"message": {"content": "ok"}}]})
+    monkeypatch.setattr(ai, "_ask_nvidia", nvidia_down)
+    monkeypatch.setattr(ai, "AI_FALLBACK_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(ai, "AI_FALLBACK_KEY", "k")
+    monkeypatch.setattr(ai, "AI_FALLBACK_MODELS", ["llama-3.3-70b-versatile"])      # retired at the provider
+    monkeypatch.setattr(ai, "_fb_models", {"t": 0.0, "ids": []})
+    monkeypatch.setattr(httpx, "AsyncClient", C)
+    assert run(ai.ask_model([{"role": "user", "content": "x"}])) == "ok"
+    assert posted == ["llama-4-scout-17b"]                                           # live chat model, not whisper
+    assert ai.LAST_FALLBACK["available"] == ["llama-4-scout-17b", "qwen3-32b"]

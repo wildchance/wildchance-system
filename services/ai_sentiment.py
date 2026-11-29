@@ -225,12 +225,48 @@ def fallback_url() -> Optional[str]:
     return AI_FALLBACK_URL if AI_FALLBACK_URL.endswith("/chat/completions") else AI_FALLBACK_URL + "/chat/completions"
 
 
+_fb_models: Dict = {"t": 0.0, "ids": []}
+_NON_CHAT = re.compile(r"embed|whisper|tts|speech|audio|guard|safety|rerank|vision-only|moderation|image|playai|distil", re.I)
+
+
+def fallback_models_url() -> Optional[str]:
+    u = fallback_url()
+    return u[: -len("/chat/completions")] + "/models" if u else None
+
+
+async def fallback_available(force: bool = False) -> List[str]:
+    """The backup provider's live model list (GET /models, cached 6 h) — chat models only."""
+    import time as _t
+    if not force and _fb_models["ids"] and _t.time() - _fb_models["t"] < 6 * 3600:
+        return _fb_models["ids"]
+    ids: List[str] = []
+    try:
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.get(fallback_models_url(), headers={"Authorization": f"Bearer {AI_FALLBACK_KEY}"}
+                            if AI_FALLBACK_KEY else {})
+        if r.status_code == 200:
+            ids = [m.get("id") for m in (r.json().get("data") or []) if isinstance(m.get("id"), str)]
+    except Exception:
+        ids = []
+    _fb_models.update(t=_t.time(), ids=[i for i in ids if not _NON_CHAT.search(i)])
+    return _fb_models["ids"]
+
+
 async def _ask_fallback(messages: List[Dict], role: str) -> Optional[str]:
     import time as _t
     url = fallback_url()
-    if not url or not AI_FALLBACK_MODELS:
+    if not url:
         return None
-    for model in AI_FALLBACK_MODELS:
+    models = list(AI_FALLBACK_MODELS)
+    live = await fallback_available()
+    if live:                                              # retired / mistyped names are skipped,
+        models = [m for m in models if m in live] + [m for m in live if m not in models][:4]   # live ones fill in
+    LAST_FALLBACK["available"] = live[:20]
+    if not models:
+        LAST_FALLBACK.update(ok=False, status="no models", error="AI_FALLBACK_MODEL empty and the provider's "
+                             "model list could not be read (check AI_FALLBACK_URL / key)", model=None, t=_t.time())
+        return None
+    for model in models:
         t0 = _t.time()
         try:
             async with httpx.AsyncClient(timeout=30 if role == "fast" else DEEP_TIMEOUT_S) as c:

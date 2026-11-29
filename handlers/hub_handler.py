@@ -1013,13 +1013,20 @@ async def lab_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
             backup = len(args) > 1 and args[1].lower() in ("backup", "fallback")
             r = await ai_status(test=True, route="fallback" if backup else "auto")
             if backup:
+                from services import ai_sentiment as _ai
+                ai_url = _ai.fallback_url()
                 fb = r.get("fallback") or {}
                 fl = fb.get("last") or {}
                 await update.message.reply_text(
                     "🛟 Backup route not set — add AI_FALLBACK_URL, AI_FALLBACK_KEY, AI_FALLBACK_MODEL in Render"
                     if not fb.get("configured") else
                     (f"✅ Backup route works — {fl.get('model')}" if fl.get("ok") else
-                     f"❌ Backup route failed ({fl.get('status')}): {str(fl.get('error') or '')[:150]}"))
+                     f"❌ Backup route failed ({fl.get('status')}): {str(fl.get('error') or '')[:150]}"
+                     f"\nURL tried: {ai_url}"
+                     + (f"\nModels this provider offers: {', '.join(fl.get('available') or [])}"
+                        if fl.get("available") else
+                        "\nCould not read the provider's model list — the URL or key is likely wrong "
+                        "(Groq: https://api.groq.com/openai/v1)")))
                 return
             last = r.get("last") or {}
             fb = r.get("fallback") or {}
