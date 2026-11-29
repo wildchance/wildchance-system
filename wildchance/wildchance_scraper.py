@@ -386,6 +386,9 @@ def fetch_calendar():
         return [dict(e) for e in _cal_cache["events"]]
     url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
     try:
+        if now < _cal_block["until"]:                     # FF said 429: leave it alone for a while
+            raise RuntimeError(f"ForexFactory rate-limited — backing off until "
+                               f"{_time.strftime('%H:%M', _time.gmtime(_cal_block['until']))} UTC")
         req = urllib.request.Request(url, headers={"User-Agent": "wildchance-engine/1.0"})
         with urllib.request.urlopen(req, timeout=30) as r:
             raw = json.load(r)
@@ -405,6 +408,8 @@ def fetch_calendar():
             return [dict(e) for e in events]
         print("[CAL] calendar returned 0 events")
     except Exception as e:
+        if "429" in str(e):
+            _cal_block["until"] = now + 900               # 15 min — every caller shares this back-off
         print(f"[CAL] ForexFactory feed failed ({e})")
     if _ea_cal["events"] and now - _ea_cal["t"] < 24 * 3600:
         print(f"[CAL] using EA/MT5 calendar ({len(_ea_cal['events'])} events)")
@@ -412,8 +417,27 @@ def fetch_calendar():
     if _cal_cache["events"] is not None and now - _cal_cache["t"] < 7 * 86400:
         print("[CAL] using last good ForexFactory fetch")
         return [dict(e) for e in _cal_cache["events"]]
+    stored = _stored_calendar()                           # the persisted calendar (econ_calendar, DB)
+    if stored:
+        print(f"[CAL] using the stored calendar ({len(stored)} events)")
+        return stored
     print("[CAL] no calendar source available — returning none (not stale data)")
     return []
+
+
+_cal_block = {"until": 0.0}
+
+
+def _stored_calendar():
+    """econ_calendar's persisted events (refreshed 4×/day, survives restarts), in this module's shape."""
+    try:
+        from services import econ_calendar as ec
+        return [{"date": str(e.get("time_utc", ""))[:10], "ccy": e.get("ccy", ""), "event": e.get("title", ""),
+                 "actual": _num(e.get("actual")), "forecast": _num(e.get("forecast")),
+                 "previous": _num(e.get("previous")), "impact": str(e.get("impact", "")).lower()}
+                for e in ec._events]
+    except Exception:
+        return []
 
 
 # ============================================================================

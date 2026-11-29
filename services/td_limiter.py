@@ -95,18 +95,28 @@ def reserve(max_wait: float = MAX_WAIT_S, now: Optional[float] = None,
         if _stats["requests"] + credits > DAILY_LIMIT:
             _stats["rejected"] += 1
             return None
-        added, start = [], now
-        for _ in range(credits):
-            start = now
-            if len(_slots) >= RATE:
-                start = max(now, _slots[-RATE] + 60.5)
-            _slots.append(start)
-            added.append(start)
-        if start - now > max_wait:                     # roll back — don't hold slots
-            for _ in added:
-                _slots.pop()
+        # All credits of ONE request are spent at the SAME moment T (TwelveData bills a batch of
+        # 7 symbols as 7 credits when the request lands). Pick the earliest T ≥ now such that no
+        # 60.5 s window around T holds more than RATE credits — the old code spread a batch's
+        # slots over time, so a later call could land in the same clock minute (9 > 8 credits).
+        while _slots and _slots[0] < now - 61:
+            _slots.popleft()
+        start = None
+        for t in sorted({now} | {x + 60.5 for x in _slots if x + 60.5 >= now}):
+            if t - now > max_wait:
+                break
+            busy = sum(1 for x in _slots if t - 60.5 < x < t + 60.5)
+            if busy + credits <= RATE or busy == 0:
+                start = t
+                break
+        if start is None:
             _stats["rejected"] += 1
             return None
+        for _ in range(credits):
+            _slots.append(start)
+        _slots_sorted = sorted(_slots)                 # keep the deque in time order for pruning
+        _slots.clear()
+        _slots.extend(_slots_sorted)
         _stats["requests"] += credits
         return start - now
 

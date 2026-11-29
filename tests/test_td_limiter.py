@@ -98,3 +98,41 @@ def test_any_twelvedata_path_marks_gold_fresh():
     tl.record_fresh("https://api.twelvedata.com/price?symbol=XAU/USD", b'{"price": "3540"}')
     assert freshness.LAST_OK["XAUUSD"]["source"] == "twelvedata"
     freshness.LAST_OK.clear()
+
+
+def test_a_batch_never_shares_a_minute_with_earlier_credits():
+    """29-Nov log: 'You have run out of API credits for the current minute. 9 used, limit 8'.
+    The old reservation spread a batch's slots over time, so a later call slipped into the
+    same clock minute. Now every credit of a request lands at ONE time and no 60.5 s window
+    ever holds more than RATE credits."""
+    for i in range(6):
+        assert tl.reserve(max_wait=200, now=1000.0 + i) == 0.0            # 6 singles at t 1000–1005
+    w = tl.reserve(max_wait=200, now=1010.0, credits=7)                  # 7-symbol batch
+    assert w == pytest.approx(1005 + 60.5 - 1010)                        # waits until the singles age out
+    t_batch = 1010.0 + w
+    w2 = tl.reserve(max_wait=200, now=t_batch + 5)                       # a single right after the batch
+    assert t_batch + 5 + w2 >= t_batch + 60.5                            # pushed a full window later
+    times = sorted(tl._slots)
+    for t in times:                                                      # no 60 s window over RATE
+        assert sum(1 for x in times if t <= x < t + 60) <= tl.RATE
+
+
+def test_calendar_backs_off_on_429_and_uses_the_stored_calendar(monkeypatch):
+    import urllib.request
+    from services import econ_calendar as ec
+    from wildchance import wildchance_scraper as wc
+    calls = []
+
+    def ff_429(*a, **k):
+        calls.append(1)
+        raise urllib.error.HTTPError("u", 429, "Too Many Requests", None, None)
+    monkeypatch.setattr(urllib.request, "urlopen", ff_429)
+    monkeypatch.setattr(wc, "_cal_cache", {"events": None, "t": 0.0})
+    monkeypatch.setattr(wc, "_ea_cal", {"events": [], "t": 0.0})
+    monkeypatch.setattr(wc, "_cal_block", {"until": 0.0})
+    monkeypatch.setattr(ec, "_events", [{"time_utc": "2026-12-04T13:30", "ccy": "USD", "title": "Non-Farm Payrolls",
+                                         "impact": "High", "forecast": "180K", "previous": "150K", "actual": None}])
+    ev = wc.fetch_calendar()
+    assert ev and ev[0]["event"] == "Non-Farm Payrolls" and ev[0]["impact"] == "high"
+    wc.fetch_calendar()
+    assert len(calls) == 1                                    # second call did not hit FF again (back-off)
