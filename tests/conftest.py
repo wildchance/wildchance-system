@@ -55,3 +55,10 @@ def _no_internet(monkeypatch):
         return real_ex(self, addr)
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_ex)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _calendar_backoff_reset(monkeypatch):
+    """A simulated ForexFactory 429 starts a 15-min back-off; never let it leak into the next test."""
+    from wildchance import wildchance_scraper as wc
+    monkeypatch.setattr(wc, "_cal_block", {"until": 0.0})
