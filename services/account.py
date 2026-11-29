@@ -79,6 +79,20 @@ async def note_peak(snapshot: Dict) -> float:
     return float(peaks.get(key) or eq)
 
 
+async def reset_peak() -> Dict:
+    """After a withdrawal (or deposit): restart the high-water mark at the current equity."""
+    from services import data_store
+    snap = live_snapshot()
+    if not snap:
+        return {"ok": False, "reason": "no live EA account snapshot (is MT5 running?)"}
+    key, eq = str(snap.get("login") or "default"), float(snap.get("equity") or 0)
+    peaks, _ = await data_store.get(PEAK_KEY)
+    peaks = dict(peaks or {})
+    peaks[key] = eq
+    await data_store.put(PEAK_KEY, peaks)
+    return {"ok": True, "peak": eq}
+
+
 async def status() -> Dict:
     snap = live_snapshot()
     if not snap:
