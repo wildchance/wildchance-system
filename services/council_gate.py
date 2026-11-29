@@ -105,4 +105,4 @@ async def check(symbol: str, side: str, trade_type: str = "intraday", style: Opt
     return {"pass": ok, "verdict": verdict, "line": line, "for": cv["for"], "against": cv["against"],
             "risk_pct": (rb or {}).get("risk_pct"), "regime": (rb or {}).get("regime"),
             "stop_mult": (((rb or {}).get("regime") or {}).get("vol") or {}).get("stop_mult", 1.0),
-            "votes": {v["agent"]: v["vote"] for v in cv.get("votes") or []}}
+            "votes": {v["agent"]: v["vote"] for v in (cv.get("votes") or []) + (cv.get("shadow") or [])}}

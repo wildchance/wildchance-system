@@ -1166,6 +1166,27 @@ async def _flow_text(args):
     return orderflow_l3.text(orderflow_l3.status())
 
 
+async def _desk_text(args):
+    """/desk — stored views + the seat's grade · /desk run — file fresh views now (AI calls)."""
+    from services import agency_desk as ad, data_store
+    if args and args[0].lower() == "run":
+        await ad.run()
+    store, _ = await data_store.get(ad.KEY)
+    txt = ad.text(dict(store or {}), ad.MODE)
+    try:
+        from services import council_gate
+        g = (await council_gate._agent_scores() or {}).get("agency")
+        txt += (f"\nGrade: {g['right']}/{g['n']} right ({g['accuracy']:.0%})" + (" — MUTED" if g.get("muted") else "")
+                if g else "\nGrade: no resolved cases yet")
+    except Exception:
+        pass
+    return txt
+
+
+HANDLERS["desk"] = _owner_cmd(_desk_text)
+OWNER_COMMANDS += [("desk", "AI analyst desk views + grade: /desk · /desk run (owner)")]
+
+
 HANDLERS["flow"] = _owner_cmd(_flow_text)
 OWNER_COMMANDS += [("flow", "BTC Level-3 order flow: walls, spoofing, absorption (owner)")]
 

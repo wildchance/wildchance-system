@@ -149,6 +149,8 @@ def jobs() -> List[Job]:
         Job("morning_checklist", LDN, (7,), 15, ((G, "/ops/morning?notify=true"),), days=WEEKDAYS),
         # drift watch before the checklist (alerts only on NEW drift); labels after the NY close
         Job("drift_watch", UTC, (6,), 45, ((G, "/ops/drift?notify=true"),), days=WEEKDAYS),
+        # Agency desk: AI analysts file their views (shadow seat) before London, NY and the Asia open
+        Job("agency_desk", UTC, (6, 12, 21), 20, ((G, "/ops/agency?run=true"),)),
         Job("pairs_scan", UTC, (7,), 5, ((G, "/ops/pairs?notify=true"),), days=WEEKDAYS),
         # gold weekly swing (paper): every completed 30-min bar, Monday map → Friday close
         Job("gold_weekly_a", NY, None, 2, ((G, "/ops/goldweekly"),), days=WEEKDAYS),
