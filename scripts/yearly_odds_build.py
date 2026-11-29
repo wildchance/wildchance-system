@@ -1,0 +1,72 @@
+"""Build data/yearly_odds.json — "runner odds" for the yearly CBDR ladder.
+
+For every completed anchor year (Q1 body box, levels in box units, alive Apr Y → Dec Y+1)
+on 16 markets, 2000 → today: once the projection has reached level k, how often did it go
+on to reach k + 0.5, k + 1, … before the anchor expired? Grouped by asset class because
+single markets have too few years. Point-in-time: a level only counts as "reached" by the
+bars after the box closed; the conditional odds use the whole remaining window.
+
+Usage: python scripts/yearly_odds_build.py <dir of {SYMBOL}.json daily bars [[ts,o,h,l,c],…]>
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import glob
+import json
+import os
+import sys
+from collections import defaultdict
+
+GROUPS = {"metals": {"XAUUSD", "XAGUSD"},
+          "fx": {"EURUSD", "GBPUSD", "USDJPY", "AUDUSD", "NZDUSD", "USDCAD", "USDCHF", "EURJPY", "GBPJPY", "DXY"},
+          "risk": {"SPX500", "NAS100", "US30", "BTCUSD"}}
+UP = [x / 2 for x in range(3, 13)]           # 1.5 … 6
+DOWN = [-x / 2 for x in range(1, 11)]        # −0.5 … −5
+
+
+def boxes(bars):
+    q = defaultdict(list)
+    for b in bars:
+        if b[0].month <= 3:
+            q[b[0].year].append(b)
+    out = {}
+    for y, bs in q.items():
+        if len(bs) >= 50 and bs[0][0].month == 1 and bs[0][0].day <= 7:
+            lo, hi = min(min(b[1], b[4]) for b in bs), max(max(b[1], b[4]) for b in bs)
+            if hi > lo:
+                out[y] = (lo, hi)
+    return out
+
+
+def main(src: str, out: str = "data/yearly_odds.json") -> None:
+    runs = defaultdict(list)                  # group → [(peak_up, peak_down)]
+    for p in sorted(glob.glob(os.path.join(src, "*.json"))):
+        sym = os.path.basename(p)[:-5]
+        g = next((k for k, v in GROUPS.items() if sym in v), None)
+        if not g:
+            continue
+        bars = [(dt.datetime.fromtimestamp(t, dt.timezone.utc).date(), o, h, l, c)
+                for t, o, h, l, c in json.load(open(p))]
+        for y, (lo, hi) in boxes(bars).items():
+            w = [b for b in bars if (b[0].year == y and b[0].month >= 4) or b[0].year == y + 1]
+            if not w or w[-1][0] < dt.date(y + 1, 12, 15):
+                continue                      # anchor not finished yet
+            u = hi - lo
+            runs[g].append(((max(b[2] for b in w) - lo) / u, (min(b[3] for b in w) - lo) / u))
+    res = {"built": dt.date.today().isoformat(), "horizon": "box close (Mar Y) → Dec Y+1", "groups": {}}
+    for g, rs in runs.items():
+        cell = {"anchors": len(rs), "up": {}, "down": {}}
+        for side, steps, idx, cmp in (("up", UP, 0, lambda a, b: a >= b), ("down", DOWN, 1, lambda a, b: a <= b)):
+            for i, k in enumerate(steps):
+                hit = [r for r in rs if cmp(r[idx], k)]
+                cell[side][f"{k:g}"] = {"n": len(hit), "pct_any": round(100 * len(hit) / len(rs)),
+                                        "next": {f"{k2:g}": round(100 * sum(cmp(r[idx], k2) for r in hit) / len(hit))
+                                                 for k2 in steps[i + 1:i + 3]} if hit else {}}
+        res["groups"][g] = cell
+    json.dump(res, open(out, "w"), indent=1)
+    print(f"{out}: " + ", ".join(f"{g} {c['anchors']} anchors" for g, c in res["groups"].items()))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1], *(sys.argv[2:3]))

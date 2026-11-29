@@ -1,0 +1,40 @@
+# Regime filter, gold dev+4 lead, OTE pullbacks (tested 29 Nov 2026)
+
+## 1. Paper engines × regime at entry (PAXG 30-min Aug 2020 → Nov 2026, spot hours)
+Regime from gold daily closes strictly before the entry day: vol cone state
+(services/vol_regime), OU state (services/ou), trend (close vs SMA20 vs SMA60).
+~30 cells tested (3 engines × 10 states) → luck bar for the best t ≈ 2.61.
+
+| engine | cell | before Apr 2025 | after | all | t |
+|---|---|---|---|---|---|
+| London breakout | vol HIGH | 85 · PF 1.69 | 33 · PF 1.95 | 118 · 60 % · +0.20 % · PF 1.79, every year positive | 2.48 |
+| Turtle soup | trend DOWN | 30 · PF 1.81 | 10 · PF 2.93 | 40 · PF 2.10 (2025: 1 trade, −) | 1.76 |
+| Weekly swing | — | no state positive in both periods | | | |
+
+Decision: London breakout gets a **shadow record for HIGH-vol entries** (tagged on every
+trade, shown in /paper and on the open card) — a lead just under the luck bar, so it is
+tracked, not traded. Turtle DOWN: noted, too thin. Weekly swing: no regime rescues it → no
+EA port. Gold dev+4 retest (n 16) is too small to split by regime — no test possible yet.
+
+## 2. OTE pullback longs toward the next yearly level (daily, 2000 → 2026)
+Setup: price extended ≥ +1.5 above the yearly Q1 box, 40-day high H, leg low L (leg ≥ 1 box);
+buy the 0.705 retrace on touch, stop 0.1 leg below L, targets H / next yearly half-step /
+hold up to a year. Control: random days with the same extended-leg condition and the same
+stop and R-targets.
+
+| group | OTE: next dev | random | OTE: hold | random |
+|---|---|---|---|---|
+| gold / silver (n 40) | +0.96 R | +0.88 R | +2.52 R | +2.43 R |
+| indices (n 50) | +0.19 R | +0.17 R | −0.48 R | +0.35 R |
+| BTC (n 27) | −0.43 R | +0.79 R | +2.53 R | +6.72 R |
+| FX (n 87) | −0.33 R | +0.02 R | −0.72 R | −0.24 R |
+
+Entry timing at the OTE adds nothing over a random entry; the money in gold came from being
+long while gold was extended in its bull market (and hold beat targets). Not built as an
+engine. Caution: gold's 2026 box (4,330–5,416) has already traded to −0.83, so the
+"gold is always bullish" premise is not the current regime.
+
+## 3. Yearly runner odds — shipped
+data/yearly_odds.json (scripts/yearly_odds_build.py): once a projection reached level k,
+how often it reached the next half-steps by Dec Y+1, per asset group. Shown in the yearly
+CBDR card for the anchors still alive.

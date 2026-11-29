@@ -177,7 +177,11 @@ def btc_monday_bo(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) -> 
 STRATS: Dict[str, Dict] = {
     "gold_london_bo": {"fn": gold_london_bo, "symbol": "XAUUSD", "title": "Gold London breakout of the Asian box",
                        "backtest": "226 · 53 % · +0.12 % · PF 1.42",
-                       "oos": "Aug 2020–Apr 2025: 644 · 44 % · −0.05 % · PF 0.84"},
+                       "oos": "Aug 2020–Apr 2025: 644 · 44 % · −0.05 % · PF 0.84",
+                       # regime lead (docs/research/REGIME_FILTER.md): HIGH vol cone 2020–26 → 118 · 60 % ·
+                       # +0.20 % · PF 1.79, positive every year; t 2.48 < 2.61 luck bar → shadow-tracked only
+                       "filter": {"vol": "HIGH", "note": "2020–26: 118 · 60 % · PF 1.79 (lead, not proven)"},
+                       "daily_n": 300},
     "gold_turtle": {"fn": gold_turtle, "symbol": "XAUUSD", "title": "Gold weekly turtle soup",
                     "backtest": "27 · 52 % · +0.79 % · PF 2.45",
                     "oos": "Aug 2020–Apr 2025: 111 · 32 % · −0.02 % · PF 0.97"},
@@ -185,6 +189,20 @@ STRATS: Dict[str, Dict] = {
                       "backtest": "18 · 83 % · +1.98 % · PF 3.87 (TP Sunday CBDR +2 SD)",
                       "oos": "Aug 2020–Oct 2025: 104 · 47 % · −0.83 % · PF 0.64"},
 }
+
+
+def tag_vol(trades: List[Dict], daily_hist: List[Dict]) -> List[Dict]:
+    """Vol regime on each trade's entry day, from daily closes strictly BEFORE that day."""
+    from services import vol_regime
+    days = sorted(daily_hist, key=lambda x: x["d"])
+    memo: Dict[dt.date, Optional[str]] = {}
+    for t in trades:
+        d = dt.date.fromisoformat(t["opened"][:10])
+        if d not in memo:
+            v = vol_regime.classify([x["c"] for x in days if x["d"] < d][-300:])
+            memo[d] = v["state"] if v else None
+        t["vol"] = memo[d]
+    return trades
 
 
 def record(closed: List[Dict]) -> Dict:
@@ -234,9 +252,11 @@ async def run(notify: bool = True) -> Dict:
         if len(bars) < 200:
             out[name] = {"ok": False, "reason": f"{len(bars)} bars"}
             continue
-        hist = await signal_lab._daily(cfg["symbol"], 120)
+        hist = await signal_lab._daily(cfg["symbol"], cfg.get("daily_n", 120))
         daily_hist = [{"d": dt.date.fromisoformat(x["d"]), "c": x["close"]} for x in hist]
         trades = cfg["fn"](bars, daily_hist)
+        if cfg.get("filter"):
+            tag_vol(trades, daily_hist)
         if warmup:                                     # mark what exists; card nothing, ledger empty
             st = {"since": dt.datetime.now(NY).isoformat(),
                   "carry": [t["id"] for t in trades if t["exit"] is None]}
@@ -257,7 +277,10 @@ def card(cfg: Dict, e: Dict, allst: Dict) -> str:
     if e["type"] == "open":
         return (f"🧪 Paper strategy · {cfg['title']}\n{'🔺' if e['side'] > 0 else '🔻'} {side} @ {e['entry']:,.2f}\n"
                 f"Backtest (1 y): {cfg['backtest']} — paper until ~30 trades"
-                + (f"\n⚠️ Earlier years: {cfg['oos']} — the edge may belong to this regime only" if cfg.get("oos") else ""))
+                + (f"\n⚠️ Earlier years: {cfg['oos']} — the edge may belong to this regime only" if cfg.get("oos") else "")
+                + (f"\n🧭 Vol regime {e.get('vol') or '?'} — "
+                   + ("inside" if e.get("vol") == cfg["filter"]["vol"] else "outside")
+                   + f" the {cfg['filter']['vol']}-vol lead ({cfg['filter']['note']})" if cfg.get("filter") else ""))
     return (f"🧪 Paper strategy · {cfg['title']}\nclosed {side} {e['entry']:,.2f} → {e['exit']:,.2f} = "
             f"{e['pnl_pct']:+.2f}% ({e['why']})")
 
@@ -271,4 +294,10 @@ def text(allst: Dict) -> str:
                      + (f"{rec['n']} closed · {rec['win_pct']}% win · avg {rec['avg_pct']:+}% · PF {rec['pf']}"
                         if rec.get("n") else "no closed trades yet") + f" · backtest {cfg['backtest']}"
                      + (f" · ⚠️ {cfg['oos']}" if cfg.get("oos") else ""))
+        f = cfg.get("filter")
+        if f:
+            sub = record([c for c in st.get("closed") or [] if c.get("vol") == f["vol"]])
+            lines.append(f"   ↳ {f['vol']}-vol only (shadow): " + (
+                f"{sub['n']} closed · {sub['win_pct']}% win · PF {sub['pf']}" if sub.get("n") else "no closed trades yet")
+                + f" · backtest {f['note']}")
     return "\n".join(lines)
