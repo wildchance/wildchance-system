@@ -68,7 +68,7 @@ def test_signal_engine_card_includes_ladder():
     from services.signal_engine import build_manual, format_card
     sig = build_manual("EUR/USD", "short", 1.09701, 1.09801, [1.09246], balance=2500)
     card = format_card(sig)
-    assert "*Lots*" in card and "`2.5k`" in card
+    assert "*Lots*" in card and "`25k`" in card                          # default = ACCOUNT_BALANCE
 
 
 def test_too_wide_stop_says_skip_not_zero_lots():

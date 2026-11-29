@@ -359,6 +359,17 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/rr")
+async def rr(days: int = 28, notify: bool = False):
+    """Risk-reward audit: planned vs banked R per engine + account risk state."""
+    from handlers.hub_handler import _rr_text
+    txt = await _rr_text([str(days)])
+    if notify:
+        from services.owner_notify import send
+        await send(txt)
+    return {"text": txt}
+
+
 @router.get("/agency")
 async def agency_desk(run: bool = False, notify: bool = False):
     """AI analyst desk (shadow by default): run=true files fresh views (3 model calls per market);

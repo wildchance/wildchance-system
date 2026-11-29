@@ -1,9 +1,9 @@
 """Gold (XAU/USD) prop-firm endpoints — risk sheet + ICT profiles + live scan.
 
-  POST /gold/scan?balance=5000&notify=true   real-time signal (ICT→entry/SL/TP→gate→Telegram)
-  GET  /gold/plan?balance=5000&tier=6        full computed sheet for a balance
+  POST /gold/scan?notify=true (balance = ACCOUNT_BALANCE)   real-time signal (ICT→entry/SL/TP→gate→Telegram)
+  GET  /gold/plan?tier=6 (balance = ACCOUNT_BALANCE)       full computed sheet for a balance
   GET  /gold/scaling                          the 5k→1M lot ladder table
-  GET  /gold/phases?balance=5000              6%→12%→18% (Payout) trade counts
+  GET  /gold/phases (balance = ACCOUNT_BALANCE)             6%→12%→18% (Payout) trade counts
   GET  /gold/profile                          active ICT weekly profile (1 of 12)
   GET  /gold/bias                             quick Monday-sweep bias
   GET  /gold/size?entry=&stop=&risk_usd=      money-first lot + TP/BE prices
@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.db import get_db
+from services import account
 from services import trade_executor as te
 from services import gold_positions as gp
 from services import scorecard_service as sc
@@ -91,9 +92,9 @@ async def _arm_limits(db, orders, source, balance, risk_usd, expires_at,
 
 
 @router.post("/scan")
-async def scan(balance: float = Query(5000, gt=0),
+async def scan(balance: float = Query(account.BALANCE, gt=0),
                tier: str = Query("6"),
-               risk_usd: float = Query(20.0, gt=0),
+               risk_usd: float = Query(account.risk_usd(), gt=0),
                sl_pips: float = Query(200.0, gt=0),
                require_confluence: bool = Query(False,
                    description="suppress when wildchance retail+COT opposes the profile"),
@@ -120,9 +121,9 @@ async def scan(balance: float = Query(5000, gt=0),
 
 
 @router.post("/intraday")
-async def intraday(balance: float = Query(5000, gt=0),
+async def intraday(balance: float = Query(account.BALANCE, gt=0),
                    tier: str = Query("6"),
-                   risk_usd: float = Query(20.0, gt=0),
+                   risk_usd: float = Query(account.risk_usd(), gt=0),
                    sl_pips: float = Query(200.0, gt=0),
                    cycle_len: int = Query(20, ge=4, le=200),
                    require_fld: bool = Query(True),
@@ -167,9 +168,9 @@ _LADDER = [5000, 10000, 25000, 50000, 100000, 200000, 500000, 1000000]
 
 
 @router.get("/plan")
-async def plan(balance: float = Query(5000, gt=0),
+async def plan(balance: float = Query(account.BALANCE, gt=0),
                tier: str = Query("6"),
-               risk_usd: float = Query(20.0, gt=0)):
+               risk_usd: float = Query(account.risk_usd(), gt=0)):
     return gr.plan(balance, tier, risk_usd)
 
 
@@ -181,7 +182,7 @@ async def scaling():
 
 
 @router.get("/phases")
-async def phases(balance: float = Query(5000, gt=0)):
+async def phases(balance: float = Query(account.BALANCE, gt=0)):
     """6% → 12% → 18% (Payout) trade-count ladder (the handwritten phase plan)."""
     return {"instrument": "XAU/USD", "balance": balance, **gr.phase_plan(balance)}
 
@@ -448,7 +449,7 @@ async def optimus_campaign(price: float = Query(None)):
 
 
 @router.get("/cbdr-confluence")
-async def cbdr_confluence(balance: float = Query(5000.0), risk_usd: float = Query(20.0),
+async def cbdr_confluence(balance: float = Query(account.BALANCE), risk_usd: float = Query(account.risk_usd()),
                           min_score: int = Query(65, ge=0, le=100)):
     """Cross-session CBDR confluence — scored Asian-premium→London-discount LIMIT orders,
     EV-gated (the premium-sell only arms in a confirmed downtrend). Complements Optimus/
@@ -459,7 +460,7 @@ async def cbdr_confluence(balance: float = Query(5000.0), risk_usd: float = Quer
 
 @router.get("/session-breakout")
 async def session_breakout(session: str = Query(None, description="asia|london|ny (auto if omitted)"),
-                           balance: float = Query(5000.0), risk_usd: float = Query(20.0)):
+                           balance: float = Query(account.BALANCE), risk_usd: float = Query(account.risk_usd())):
     """Session Opening-Range breakout — OR → break → retest entry, TPO-confirmed, tiered
     by session (Asia intrasession / London-NY intraday / composite swing)."""
     from services import gold_session_breakout as gsb
@@ -726,8 +727,8 @@ async def scorecard_digest(force: bool = Query(False, description="send even if 
 
 
 @router.post("/prelondon")
-async def prelondon(balance: float = Query(5000, gt=0),
-                    risk_usd: float = Query(20.0, gt=0),
+async def prelondon(balance: float = Query(account.BALANCE, gt=0),
+                    risk_usd: float = Query(account.risk_usd(), gt=0),
                     track: bool = Query(True, description="arm the limits as PENDING positions"),
                     execute: bool = Query(False, description="also enqueue MT5 limit orders"),
                     db: AsyncSession = Depends(get_db)):
@@ -834,8 +835,8 @@ async def zones(price: float = Query(None, description="price to frame (else liv
 
 @router.get("/zones/stack")
 async def zones_stack(zone: str = Query(..., description="named zone, e.g. ob_3840"),
-                      balance: float = Query(5000, gt=0),
-                      risk_usd: float = Query(20.0, gt=0),
+                      balance: float = Query(account.BALANCE, gt=0),
+                      risk_usd: float = Query(account.risk_usd(), gt=0),
                       layers: int = Query(3, ge=1, le=5),
                       target: float = Query(None, description="optional TP price")):
     """Build a sniper limit stack for a named zone — 2-5 layered limits with one
@@ -846,8 +847,8 @@ async def zones_stack(zone: str = Query(..., description="named zone, e.g. ob_38
 
 
 @router.post("/zones/digest")
-async def zones_digest(balance: float = Query(5000, gt=0),
-                       risk_usd: float = Query(20.0, gt=0),
+async def zones_digest(balance: float = Query(account.BALANCE, gt=0),
+                       risk_usd: float = Query(account.risk_usd(), gt=0),
                        touch_only: bool = Query(True,
                            description="only send when a zone is armed (price touched)"),
                        notify: bool = Query(True, description="push to Telegram"),
@@ -933,8 +934,8 @@ async def venom(now_utc4: str = Query(None, description="override, ISO 'YYYY-MM-
 
 
 @router.post("/confirm")
-async def confirm(balance: float = Query(5000, gt=0),
-                  risk_usd: float = Query(20.0, gt=0),
+async def confirm(balance: float = Query(account.BALANCE, gt=0),
+                  risk_usd: float = Query(account.risk_usd(), gt=0),
                   window: str = Query("prelondon"),
                   deploy: bool = Query(False, description="open the confirmed entry (paper)"),
                   notify: bool = Query(True),
@@ -1047,8 +1048,8 @@ async def retracement_alert(interval: str = Query("4h"),
                             notify: bool = Query(True),
                             force: bool = Query(False, description="send even if unchanged"),
                             deploy: bool = Query(False, description="open the SELL_OTE card (paper) on a fresh transition"),
-                            balance: float = Query(5000, gt=0),
-                            risk_usd: float = Query(20.0, gt=0),
+                            balance: float = Query(account.BALANCE, gt=0),
+                            risk_usd: float = Query(account.risk_usd(), gt=0),
                             db: AsyncSession = Depends(get_db)):
     """Retracement-state transition alert — fires ONE Telegram when the state flips
     (LEAVE→SELL_OTE, etc). Cron-friendly dedup (quiet until it changes). With
@@ -1234,8 +1235,8 @@ async def flip_ladder(deposit: float = Query(700, gt=0),
 
 
 @router.get("/stratops")
-async def stratops(balance: float = Query(5000, gt=0),
-                   risk_usd: float = Query(20.0, gt=0),
+async def stratops(balance: float = Query(account.BALANCE, gt=0),
+                   risk_usd: float = Query(account.risk_usd(), gt=0),
                    db: AsyncSession = Depends(get_db)):
     """STRATOPS engagement list — muster every live candidate, score by confluence
     toward the campaign objective, and allocate under the exposure cap."""
@@ -1244,8 +1245,8 @@ async def stratops(balance: float = Query(5000, gt=0),
 
 
 @router.post("/stratops/deploy")
-async def stratops_deploy(balance: float = Query(5000, gt=0),
-                          risk_usd: float = Query(20.0, gt=0),
+async def stratops_deploy(balance: float = Query(account.BALANCE, gt=0),
+                          risk_usd: float = Query(account.risk_usd(), gt=0),
                           db: AsyncSession = Depends(get_db)):
     """P4 paper-run: muster, allocate, and OPEN each allocated candidate as a
     tracked position (source stratops_paper) — the scorecard then measures STRATOPS
@@ -1407,8 +1408,8 @@ async def audit():
 @router.get("/sd-fade")
 async def sd_fade(extreme_sd: float = Query(3.0, ge=1.5, le=6.0,
                       description="deviation multiple for the extreme limit"),
-                  balance: float = Query(5000, gt=0),
-                  risk_usd: float = Query(20.0, gt=0),
+                  balance: float = Query(account.BALANCE, gt=0),
+                  risk_usd: float = Query(account.risk_usd(), gt=0),
                   track: bool = Query(False, description="persist the fade limits as PENDING positions"),
                   execute: bool = Query(False, description="also enqueue MT5 limit orders"),
                   db: AsyncSession = Depends(get_db)):
@@ -1443,7 +1444,7 @@ async def sd_fade(extreme_sd: float = Query(3.0, ge=1.5, le=6.0,
 async def size(entry: float = Query(..., gt=0),
                stop: float = Query(..., gt=0),
                side: str = Query("long", pattern="^(long|short|buy|sell)$"),
-               risk_usd: float = Query(20.0, gt=0)):
+               risk_usd: float = Query(account.risk_usd(), gt=0)):
     lot = gr.size_for_risk(entry, stop, risk_usd)
     tps = gr.targets(entry, stop, side)
     return {

@@ -150,6 +150,11 @@ async def account(snapshot: Dict,
     await _auth(x_bridge_token)
     key = str(snapshot.get("login") or "default")
     _accounts[key] = {**snapshot, "received_utc": dt.datetime.now(dt.timezone.utc).isoformat()}
+    try:
+        from services import account as acct
+        await acct.note_peak(snapshot)                    # equity high-water mark → drawdown brake
+    except Exception:
+        pass
     return {"ok": True}
 
 
@@ -196,8 +201,20 @@ async def gate_verdict(symbol: str, side: str) -> Dict:
     g = await council_gate.check(pair, sd)
     allow = bool(g.get("pass")) and not bo
     reason = bo or ("GO" if allow else str(g.get("verdict") or "BLOCKED"))
+    risk = g.get("risk_pct") or 0
+    try:                                                  # portfolio: drawdown brake + total open risk cap
+        from services import account as acct
+        st = await acct.status()
+        if st.get("live"):
+            if st.get("block") and allow:
+                allow, reason = False, st["block"]
+            risk = min(risk or acct.RISK_PCT, st["risk_pct"]) if st["risk_pct"] > 0 else risk
+            if st.get("brake"):
+                reason = (reason + f" · DD brake {st['dd_pct']}%")[:60]
+    except Exception:
+        pass
     out = {"allow": allow, "verdict": "EVENT" if bo else g.get("verdict"), "reason": reason[:60],
-           "risk_pct": g.get("risk_pct") or 0, "regime": g.get("regime") or "",
+           "risk_pct": risk, "regime": g.get("regime") or "",
            "stop_mult": g.get("stop_mult") or 1.0,
            "for": g.get("for"), "against": g.get("against"), "symbol": pair, "side": sd}
     _gate_cache[key] = (time.time(), out)

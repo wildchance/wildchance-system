@@ -1,9 +1,11 @@
-"""Agency desk — three AI analysts (personas from .claude/agents, The Agency, MIT) that read
+"""Agency desk — three AI analysts + one asset specialist (personas from .claude/agents, The Agency, MIT) that read
 WildChance's OWN cached data for a market and file a structured view for the council.
 
   researcher  agency-investment-researcher — bear case first, variant perception
   analyst     agency-financial-analyst     — scenarios, probabilities, risk/reward
   checker     agency-reality-checker       — default NEEDS-EVIDENCE skeptic
+  specialist  metals / fx / crypto / indices brief, with that asset class's extra data
+              (DXY + CME for metals, Level-3 order flow for BTC, VIX for indices)
 
 How it stays out of the trade path:
   • the model is called ONLY by the scheduled job (3×/day), never during a council check —
@@ -39,6 +41,18 @@ FALLBACK = {"researcher": "You are a veteran investment researcher. Write the be
                           "consensus only when the evidence forces you to.",
             "analyst": "You are a financial analyst. Think in scenarios with probabilities and risk/reward.",
             "checker": "You are a reality checker. Default to NEUTRAL unless the evidence is overwhelming."}
+SPECIALIST = {
+    "metals": "You are a precious-metals desk specialist (gold, silver). You weigh the US dollar (DXY), real "
+              "yields and Fed policy, central-bank and ETF flows, the gold/silver ratio, CME option levels and "
+              "the yearly range ladder. Gold falls when the dollar and real yields rise; a hike cycle is a headwind.",
+    "fx": "You are a G10 FX desk specialist. You weigh rate differentials and central-bank direction, macro "
+          "surprises of BOTH currencies, and positioning. Desk research: breaks against a fresh Fed policy shift "
+          "fail most often; calm-policy periods give the cleanest runs.",
+    "crypto": "You are a crypto desk specialist (BTC). You weigh order-book flow (walls, absorption, spoofing), "
+              "risk appetite, the dollar and liquidity, and the cycle position; you distrust thin weekend moves.",
+    "indices": "You are an equity-index desk specialist (US indices). You weigh the VIX regime, rates and the "
+               "Fed, earnings season and breadth; stress (VIX >= 25) is risk-off.",
+}
 RULES = ("\n\n--- WILDCHANCE DESK RULES ---\nYou are one seat on a trading council desk. Use ONLY the DATA "
          "JSON in the user message: no outside facts, no prices or news you were not given. Decide the "
          "next 1-5 trading days for the market. Reply with ONE JSON object and nothing else:\n"
@@ -46,8 +60,26 @@ RULES = ("\n\n--- WILDCHANCE DESK RULES ---\nYou are one seat on a trading counc
          '"risk": "<=15 words: what proves you wrong"}')
 
 
-def persona(seat: str) -> str:
-    """The agent file's body (frontmatter stripped, capped) + the desk rules."""
+def asset_group(symbol: str) -> str:
+    s = symbol.upper().replace("/", "")
+    if s.startswith(("XAU", "XAG", "GOLD", "SILVER")):
+        return "metals"
+    if s.startswith(("BTC", "ETH", "SOL", "XRP")):
+        return "crypto"
+    if s.startswith(("NAS", "SPX", "US30", "US500", "US100", "DJI", "NDX", "GER", "DE40", "UK100", "JP225")):
+        return "indices"
+    return "fx"
+
+
+def seats_for(symbol: str) -> List[str]:
+    return list(SEATS) + ["specialist"]
+
+
+def persona(seat: str, symbol: str = "") -> str:
+    """The agent file's body (frontmatter stripped, capped) + the desk rules; the specialist
+    seat gets the asset-class brief."""
+    if seat == "specialist":
+        return SPECIALIST[asset_group(symbol)] + RULES
     try:
         txt = open(os.path.join(ROOT, ".claude", "agents", SEATS[seat]), encoding="utf-8").read()
         txt = re.sub(r"^---.*?---\s*", "", txt, count=1, flags=re.S)[:3000]
@@ -147,6 +179,29 @@ async def packet(symbol: str) -> Dict:
         out["next_red_events"] = [f"{e.get('time_utc')} {e.get('ccy')} {e.get('title')}" for e in nxt[:5]]
     except Exception:
         pass
+    grp = asset_group(sym)
+    out["asset_class"] = grp
+    try:                                                  # specialist extras
+        if grp == "metals":
+            from services import thesis
+            d = await thesis.run("DXY")
+            if d.get("ok"):
+                out["dxy"] = {"price": d["price"], "leg": d["leg"]["text"]}
+            from services import data_store
+            g, _ = await data_store.get("cme_gold_chain")
+            if g and g.get("asof"):
+                out["cme_bulletin_asof"] = g["asof"]
+        elif grp == "crypto":
+            from services import orderflow_l3
+            of = orderflow_l3.status()
+            if not of.get("stale") and of.get("price") is not None:
+                out["orderflow_l3"] = {k: of.get(k) for k in ("score", "aggression", "depth_imbalance", "absorption",
+                                                              "spoof_bids_btc", "spoof_asks_btc")}
+        elif grp == "indices":
+            from services.data_feeds import macro_cached
+            out["vix"] = macro_cached().get("vix")
+    except Exception:
+        pass
     try:
         from services import backtest
         z = await backtest.edge("z", sym)
@@ -159,7 +214,7 @@ async def packet(symbol: str) -> Dict:
 
 async def ask_seat(seat: str, data: Dict) -> Optional[Dict]:
     from services import ai_sentiment as ai
-    msgs = [{"role": "system", "content": persona(seat)},
+    msgs = [{"role": "system", "content": persona(seat, data.get("symbol", ""))},
             {"role": "user", "content": "DATA = " + json.dumps(data, default=str)[:6000]}]
     return parse(await ai.ask_model(msgs, role="fast"))
 
@@ -172,7 +227,7 @@ async def run(symbols: Optional[List[str]] = None, notify: bool = False) -> Dict
     done = {}
     for sym in symbols or SYMBOLS:
         data = await packet(sym)
-        seats = {s: await ask_seat(s, data) for s in SEATS}
+        seats = {s: await ask_seat(s, data) for s in seats_for(sym)}
         if not any(seats.values()):
             done[sym] = {"ok": False, "reason": "no seat answered (AI down?) — previous view kept"}
             continue

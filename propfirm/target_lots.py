@@ -131,7 +131,8 @@ def card_lines(symbol: str, entry: float, stop: float, targets: List[Dict],
 
 def card_balances() -> List[float]:
     from decouple import config
-    raw = config("LOT_CARD_BALANCES", default="2500,5000")
+    from services.account import BALANCE
+    raw = config("LOT_CARD_BALANCES", default=f"{BALANCE:g}")
     try:
         return [float(x) for x in str(raw).split(",") if x.strip()] or [2500.0]
     except ValueError:

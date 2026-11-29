@@ -1183,6 +1183,24 @@ async def _desk_text(args):
     return txt
 
 
+async def _rr_text(args):
+    """/rr — planned vs banked R per engine (28 d) + the audit of every open trade."""
+    from services import rr_audit, signal_tracker, account
+    days = int(args[0]) if args and args[0].isdigit() else 28
+    rows = await signal_tracker._load()
+    st = await account.status()
+    head = (f"💼 Account {'live' if st.get('live') else 'setting'}: "
+            + (f"equity ${st['equity']:,.0f} (peak ${st['peak']:,.0f}, DD {st['dd_pct']}%) · " if st.get("live") else
+               f"${st['balance']:,.0f} · ")
+            + f"risk/trade {st['risk_pct']}% = ${st['risk_usd']:,.0f} · open risk {st['heat_used_pct']}%/{account.HEAT_MAX_PCT}%"
+            + (" · 🛑 BRAKE" if st.get("brake") else ""))
+    return head + "\n" + rr_audit.text(rr_audit.weekly(rows, days), [r for r in rows if r.get("result") == "open"], days)
+
+
+HANDLERS["rr"] = _owner_cmd(_rr_text)
+OWNER_COMMANDS += [("rr", "Risk-reward audit + account risk: /rr · /rr 90 (owner)")]
+
+
 HANDLERS["desk"] = _owner_cmd(_desk_text)
 OWNER_COMMANDS += [("desk", "AI analyst desk views + grade: /desk · /desk run (owner)")]
 
