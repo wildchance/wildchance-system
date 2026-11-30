@@ -38,9 +38,11 @@ def wall_kind(label: str) -> str:
     return "pivot"
 
 
-def merge(symbol: str, walls: List[Dict], asof: Optional[str], zones: List[Dict], tol: float) -> List[Dict]:
+def merge(symbol: str, walls: List[Dict], asof: Optional[str], zones: List[Dict], tol: float,
+          keys: Optional[List[Dict]] = None) -> List[Dict]:
     """One list: walls (identity = key + bulletin date — their spot price drifts with the
-    futures/spot ratio) and yearly zones (identity = zone id)."""
+    futures/spot ratio), yearly zones (identity = zone id) and the owner's key levels
+    (data/key_levels.csv; kind 'level' — its break side is fixed when first seen)."""
     out = []
     for w in walls:
         if wall_kind(w["label"]) == "pivot" and "pain" not in w["label"].lower():
@@ -50,6 +52,9 @@ def merge(symbol: str, walls: List[Dict], asof: Optional[str], zones: List[Dict]
     for z in zones:
         out.append({"id": z["id"], "source": "yearly", "kind": z["kind"], "label": z["label"],
                     "low": z["low"], "high": z["high"], "price": (z["low"] + z["high"]) / 2})
+    for k in keys or []:
+        out.append({"id": f"{symbol}:key:{k['price']:g}", "source": "owner", "kind": "level", "label": k["label"],
+                    "low": k["price"] - tol, "high": k["price"] + tol, "price": k["price"]})
     return out
 
 
@@ -59,6 +64,9 @@ def update(levels: List[Dict], bars: List[Dict], state: Dict, now: float) -> Lis
     out = []
     for lv in levels:
         st = state.setdefault(lv["id"], {"status": "fresh", "taps": 0, "first_seen": now, "last_tap": None, "inside": False})
+        if lv["kind"] == "level" and "side" not in st and bars:     # owner level: ceiling or floor as first seen
+            st["side"] = "ceiling" if lv["low"] > bars[0]["close"] else "floor" if lv["high"] < bars[0]["close"] else None
+        kind = st.get("side") or lv["kind"]
         for b in bars:
             inside = b["low"] <= lv["high"] and b["high"] >= lv["low"]
             if inside and not st.get("inside"):
@@ -67,8 +75,8 @@ def update(levels: List[Dict], bars: List[Dict], state: Dict, now: float) -> Lis
                 if st["status"] == "fresh":
                     st["status"] = "tapped"
             st["inside"] = inside
-            broke = (lv["kind"] == "ceiling" and b["close"] > lv["high"]) or \
-                    (lv["kind"] == "floor" and b["close"] < lv["low"])
+            broke = (kind == "ceiling" and b["close"] > lv["high"]) or \
+                    (kind == "floor" and b["close"] < lv["low"])
             if broke:
                 st["status"] = "broken"
         out.append({**lv, **{k: st[k] for k in ("status", "taps", "last_tap", "first_seen")}})
@@ -173,7 +181,12 @@ async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
         except Exception:
             pass
     tol = yc.tolerance(symbol, live) if live else 0.0
-    levels = merge(symbol, walls, o.get("asof"), zone_watch.zones(r) if r.get("ok") else [], tol / 3)
+    keys = []
+    try:
+        keys = yc.key_levels(symbol)                      # owner key levels (CSV, no fetch)
+    except Exception:
+        pass
+    levels = merge(symbol, walls, o.get("asof"), zone_watch.zones(r) if r.get("ok") else [], tol / 3, keys)
     now = time.time()
     lv = update(levels, bars, state, now)
     atr = _daily_atr(daily) or _hourly_atr(bars, sst)                    # no yearly bars → ATR from 1h candles
