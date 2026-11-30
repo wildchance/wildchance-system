@@ -104,10 +104,25 @@ def test_w1_gate_reads_last_completed_week_and_confirms_wave5_buys():
     r = thesis.evaluate("XAUUSD", th, bars[-1:], 3600, today=dt.date(2026, 12, 1), gate_bars=bars)
     w1 = next(g for g in r["gates"] if g["tf"] == "W1")
     assert w1["bias"] == "BUY" and w1["close"] == 3653.9 and w1["close_date"] == "2026-11-27"
-    assert next(s for s in r["scenarios"] if s["key"] == "opt1")["gate_ok"] is True
+    assert next(s for s in r["scenarios"] if s["key"] == "opt1")["gate_ok"] is False      # W1 ok, PWH 3,670 not closed above
     mn = next(g for g in r["gates"] if g["tf"] == "MN")
     assert mn["bias"] == "SELL" and r["best"]["votes"]["gates"] == 0      # W1 buys, monthly still below 4,331
     assert "🚦 W1 W1 OB 3,650" in thesis.text(r)
     bars[1]["close"] = 3640.0                                                 # closed below → SELL side
     r2 = thesis.evaluate("XAUUSD", th, bars[-1:], 3600, today=dt.date(2026, 12, 1), gate_bars=bars)
     assert next(s for s in r2["scenarios"] if s["key"] == "opt1")["gate_ok"] is False
+
+
+def test_pwh_gate_confirms_buys_only_on_a_daily_close_above_last_weeks_high():
+    th = thesis.load()["XAUUSD"]
+    bars = [{"d": "2026-11-23", "high": 3600, "low": 3430, "close": 3560},
+            {"d": "2026-11-27", "high": 3690, "low": 3600, "close": 3653.9},   # PWH = 3,690
+            {"d": "2026-11-30", "high": 3700, "low": 3640, "close": 3672},     # Mon close: below PWH
+            {"d": "2026-12-01", "high": 3720, "low": 3660, "close": 3710}]     # today (forming): ignored
+    r = thesis.evaluate("XAUUSD", th, bars[-1:], 3710, today=dt.date(2026, 12, 1), gate_bars=bars)
+    pwh = next(g for g in r["gates"] if g["key"] == "pwh")
+    assert pwh["level"] == 3690 and pwh["bias"] == "WAIT" and pwh["close"] == 3672
+    assert next(s for s in r["scenarios"] if s["key"] == "opt1")["gate_ok"] is False      # W1 ok, PWH not yet
+    r2 = thesis.evaluate("XAUUSD", th, bars[-1:], 3710, today=dt.date(2026, 12, 2), gate_bars=bars)
+    assert next(g for g in r2["gates"] if g["key"] == "pwh")["bias"] == "BUY"           # Tue close 3,710 > 3,690
+    assert next(s for s in r2["scenarios"] if s["key"] == "opt1")["gate_ok"] is True

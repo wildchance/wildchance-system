@@ -33,7 +33,7 @@
         "key": "opt1",
         "side": "BUY",
         "weight": 0.4,
-        "name": "Option 1 — Z ended at the 0.5 of 2022→ATH (3,607) / 3,430 sweep, wave 5 up (needs W1 close > 3,650)",
+        "name": "Option 1 — Z ended at the 0.5 of 2022→ATH (3,607) / 3,430 sweep, wave 5 up (needs W1 close > 3,650 + D1 close > PWH)",
         "targets": [
           3696.94,
           3882.2,
@@ -42,7 +42,8 @@
           4331.27
         ],
         "needs_gate": [
-          3650.0
+          3650.0,
+          "pwh"
         ]
       },
       {
@@ -115,6 +116,14 @@
         "above": "BUY",
         "below": "SELL",
         "note": "monthly close above = macro buy side again"
+      },
+      {
+        "level": "pwh",
+        "tf": "D1",
+        "label": "PWH",
+        "above": "BUY",
+        "below": "WAIT",
+        "note": "owner rule: buys BEST confirmed by a daily close above the previous week's high (3,690 on 30 Nov)"
       }
     ]
   },
