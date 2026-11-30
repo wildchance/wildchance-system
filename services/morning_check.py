@@ -51,9 +51,27 @@ async def _ea(now: dt.datetime) -> Check:
             return OK, "EA link", f"MT5 bars live ({age:.0f} min old)"
         if weekend:
             return OK, "EA link", f"markets closed — last bar {age / 60:.0f} h ago"
+        rej = _rejected()
+        if rej:
+            return BAD, "EA link", (f"MT5 IS reaching the server but {rej} — put the owner sync key in "
+                                    f"MQL5/Files/wildchance_token.txt (or InpBridgeToken). Without it bars + account "
+                                    f"are refused and every scan falls back to TwelveData")
         return BAD, "EA link", f"last MT5 bar {age:.0f} min ago — is MT5 open, Algo Trading on, PC awake?"
     except Exception as e:
         return WARN, "EA link", f"could not read broker bars ({type(e).__name__})"
+
+
+def _rejected() -> Optional[str]:
+    """EA pushes the bridge refused since the server started (no / wrong owner sync key)."""
+    try:
+        from routes.bridge import REJECTED
+    except Exception:
+        return None
+    if not REJECTED.get("n"):
+        return None
+    miss = REJECTED.get("missing") or 0
+    return (f"{REJECTED['n']} pushes were refused since {str(REJECTED.get('last'))[:16]} UTC "
+            + ("(no sync key sent)" if miss == REJECTED["n"] else "(wrong sync key)" if not miss else f"({miss} without a key)"))
 
 
 def _td() -> Check:
@@ -62,7 +80,8 @@ def _td() -> Check:
         s = td_limiter.status()
         left = (s.get("daily_limit") or 0) - (s.get("used_today") or 0)
         if s.get("exhausted_until_utc"):
-            return WARN, "Prices", f"TwelveData credits used up until {s['exhausted_until_utc']} — free pool covers"
+            why = " — the EA's broker bars are missing, so scans fell back to TwelveData" if _rejected() else ""
+            return WARN, "Prices", f"TwelveData credits used up until {s['exhausted_until_utc']} — free pool covers{why}"
         return OK, "Prices", f"TwelveData {left} credits left today"
     except Exception:
         return WARN, "Prices", "TwelveData status unknown"
@@ -167,6 +186,12 @@ async def _theses() -> List[str]:
                 b = r["best"]
                 out.append(f"   {sym} {r['price']:,.2f}: {b['bias']} ({b['conviction']}) · {r['leg']['leg']}"
                            f" · medium {r['medium_bias']}")
+                for g in r.get("gates") or []:
+                    out.append(f"      🚦 {g['text']}")
+                for sc in r.get("scenarios") or []:
+                    if sc.get("gate_ok") is not None:
+                        out.append(f"      {'✅' if sc['gate_ok'] else '⏳'} {sc['key']} ({sc['side']}): gates "
+                                   + ("confirmed" if sc["gate_ok"] else "not confirmed yet"))
     except Exception:
         pass
     return out

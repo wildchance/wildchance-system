@@ -91,11 +91,44 @@ def approaching(levels: List[Dict], price: float, atr: Optional[float], state: D
     for lv in levels:
         if lv["status"] != "fresh":
             continue
-        dist = lv["low"] - price if lv["low"] > price else price - lv["high"] if lv["high"] < price else 0.0
+        if lv["low"] <= price <= lv["high"]:              # already inside: that is a tap, not an approach
+            st = state[lv["id"]]
+            st.update(status="tapped", taps=st.get("taps", 0) + 1, inside=True)
+            lv["status"] = "tapped"
+            continue
+        dist = lv["low"] - price if lv["low"] > price else price - lv["high"]
         if dist <= APPROACH_ATR * atr and not state[lv["id"]].get("approach_alerted"):
             state[lv["id"]]["approach_alerted"] = True
             hits.append({**lv, "dist_atr": round(dist / atr, 2)})
     return hits
+
+
+def group_hits(hits: List[Dict], atr: Optional[float], gap_atr: float = 0.25) -> List[List[Dict]]:
+    """Levels within gap_atr × ATR of each other → one confluence group (one alert line)."""
+    if not hits:
+        return []
+    hs = sorted(hits, key=lambda h: h["price"])
+    gap = (atr or 0) * gap_atr
+    groups, cur = [], [hs[0]]
+    for h in hs[1:]:
+        if h["price"] - cur[-1]["price"] <= gap:
+            cur.append(h)
+        else:
+            groups.append(cur)
+            cur = [h]
+    groups.append(cur)
+    return groups
+
+
+def approach_line(grp: List[Dict]) -> str:
+    near = min(grp, key=lambda h: h["dist_atr"])
+    if len(grp) == 1:
+        h = grp[0]
+        return f"➡️ approaching FRESH {h['source']} {h['kind']}: {h['label']} {h['price']:g} ({h['dist_atr']} ATR away) — first test"
+    lo, hi = min(h["price"] for h in grp), max(h["price"] for h in grp)
+    names = "; ".join(f"{h['label']} {h['price']:g}" for h in grp)
+    return (f"➡️ approaching FRESH confluence {lo:g}–{hi:g} ({len(grp)} levels, nearest {near['dist_atr']} ATR) — "
+            f"first test: {names}")
 
 
 def wall_diff(prev: List[Dict], cur: List[Dict]) -> Dict[str, List[str]]:
@@ -193,9 +226,8 @@ async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
     events: List[str] = []
     warm = not sst.get("last_t")                            # first scan of this market: learn, don't alert
     near = approaching(lv, live, atr, state)
-    for h in ([] if warm else near):
-        events.append(f"➡️ approaching FRESH {h['source']} {h['kind']}: {h['label']} {h['price']:g} "
-                      f"({h['dist_atr']} ATR away) — first test")
+    for grp in group_hits([] if warm else near, atr):
+        events.append(approach_line(grp))
     prev_asof, prev_walls = sst.get("asof"), sst.get("walls") or []
     if walls and o.get("asof") and prev_asof and o["asof"] != prev_asof:
         d = wall_diff(prev_walls, walls)

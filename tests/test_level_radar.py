@@ -118,3 +118,31 @@ def test_owner_key_levels_break_from_the_side_first_seen():
     out = lr.update(lv, [{"t": "2", "high": 3660, "low": 3600, "close": 3655}], st, 0)       # closes above 3641
     assert next(x for x in out if x["price"] == 3641.06)["status"] == "broken"
     assert next(x for x in out if x["price"] == 3430.26)["status"] == "fresh"
+
+
+def test_inside_is_a_tap_and_close_levels_alert_as_one_confluence():
+    keys = [{"label": "Friday mean", "price": 3637.51}, {"label": "W1 OB gate", "price": 3650.0},
+            {"label": "box -0.5", "price": 3685.69}, {"label": "ext 1.5", "price": 3696.94},
+            {"label": "invalidation", "price": 3700.0}, {"label": "far", "price": 3900.0}]
+    lv = lr.merge("XAU/USD", [], None, [], 2.0, keys)
+    st = {}
+    lv = lr.update(lv, [{"t": "1", "high": 3664, "low": 3655, "close": 3661.7}], st, 0)
+    hits = lr.approaching(lv, 3661.7, 98.0, st)
+    groups = lr.group_hits(hits, 98.0)
+    assert [len(g) for g in groups] == [2, 3]                       # 3637/3650 below · 3686/3697/3700 above
+    line = lr.approach_line(groups[1])
+    assert line.startswith("➡️ approaching FRESH confluence 3685.69–3700 (3 levels")
+    inside = lr.merge("USD/JPY", [], None, [{"id": "USD/JPY:cluster:159.6", "kind": "cluster", "label": "c",
+                                             "low": 159.57, "high": 159.99}], 0.0)
+    st2 = {}
+    inside = lr.update(inside, [], st2, 0)
+    assert lr.approaching(inside, 159.71, 0.9, st2) == [] and st2["USD/JPY:cluster:159.6"]["status"] == "tapped"
+
+
+def test_morning_check_names_the_missing_sync_key(monkeypatch):
+    from routes import bridge
+    from services import morning_check as mc
+    monkeypatch.setattr(bridge, "REJECTED", {"n": 0, "last": None, "missing": 0})
+    assert mc._rejected() is None
+    monkeypatch.setattr(bridge, "REJECTED", {"n": 42, "last": "2026-11-30T07:00:00+00:00", "missing": 42})
+    assert "42 pushes were refused" in mc._rejected() and "no sync key sent" in mc._rejected()
