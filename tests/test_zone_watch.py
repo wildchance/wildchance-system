@@ -49,10 +49,11 @@ def test_yearly_tile_weekly_bars_and_cluster_trim():
     daily = [(d0 + dt.timedelta(i), 1, 2, 0.5, 1.5) for i in range(30)]
     w = terminal.weekly_bars(daily)
     assert len(w) == 5 and w[0]["t"] < w[1]["t"]
-    many = {**R, "years": [], "clusters": [{"low": p, "high": p + 1, "mid": p + 0.5, "members": [], "in_ote": p == 1000}
+    many = {**R, "years": [], "clusters": [{"low": p, "high": p + 1, "mid": p + 0.5, "members": [], "in_ote": p in (1000, 3400)}
                                           for p in range(1000, 5000, 100)]}
     t = terminal.yearly_tile(many, daily, "1week", [])
-    assert len(t["clusters"]) == 6 and any(c["in_ote"] for c in t["clusters"])      # 5 nearest + the golden one
+    mids = [c["mid"] for c in t["clusters"]]
+    assert len(t["clusters"]) == 6 and 3400.5 in mids and 1000.5 not in mids   # 5 nearest + golden within 10 %
 
 
 def test_intraday_scan_uses_free_bars_before_twelvedata(monkeypatch):
