@@ -12,6 +12,7 @@
 import asyncio
 import datetime as dt
 import os
+from typing import Optional
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
@@ -74,7 +75,7 @@ async def _wall_tile(symbol: str, tf: str, n: int = 0) -> dict:
         src, bars = "pool", _bars_from(await _safe(alt_values(symbol, tf, n), None))
     live = bars[-1]["c"] if bars else None
     o = await _safe(opt_run(symbol, live), {}) or {}
-    levels = [{"label": x["label"], "price": x["price"], "kind": wall_kind(x["label"])}
+    levels = [{"label": x["label"], "price": x["price"], "kind": wall_kind(x["label"]), "key": x.get("key")}
               for x in o.get("levels", []) if any(w in x["label"] for w in ("ceiling", "hedge wall", "floor", "shelf", "pain"))]
     return {"symbol": symbol, "bars": bars[-n:], "bar_source": src if bars else None, "live": live,
             "walls": levels, "source": o.get("underlying"), "asof": o.get("asof"), "pc": o.get("put_call_ratio")}
@@ -116,6 +117,11 @@ def weekly_bars(daily: list) -> list:
     return [out[k] for k in sorted(out)]
 
 
+def _radar_status(radar: Optional[dict], zid: str) -> dict:
+    hit = (radar or {}).get(zid)
+    return {"status": hit.get("status"), "taps": hit.get("taps")} if hit else {}
+
+
 def near_clusters(r: dict, n: int = 5) -> list:
     """The n clusters nearest price + golden ones (inside the OTE) within 10 % of price, max 8."""
     px = r.get("price") or 0
@@ -124,7 +130,7 @@ def near_clusters(r: dict, n: int = 5) -> list:
     return sorted(keep[:8], key=lambda c: c.get("mid") or 0)
 
 
-def yearly_tile(r: dict, daily: list, tf: str, touches: list) -> dict:
+def yearly_tile(r: dict, daily: list, tf: str, touches: list, radar: Optional[dict] = None) -> dict:
     if tf == "1day":
         bars = [{"t": int(dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc).timestamp()),
                  "o": o, "h": h, "l": lo, "c": c} for d, o, h, lo, c in daily[-320:]]
@@ -139,7 +145,9 @@ def yearly_tile(r: dict, daily: list, tf: str, touches: list) -> dict:
     return {"symbol": r["symbol"], "price": r.get("price"), "as_of": r.get("as_of"), "control": r.get("control"),
             "bars": bars, "boxes": boxes,
             "ladder": [{"k": k, "price": v} for k, v in ((ctrl or {}).get("levels") or {}).items()],
-            "clusters": [{k: c.get(k) for k in ("low", "high", "mid", "members", "in_ote")} for c in near_clusters(r)],
+            "clusters": [{**{k: c.get(k) for k in ("low", "high", "mid", "members", "in_ote")},
+                          **_radar_status(radar, f"{r['symbol']}:cluster:{(c['low'] + c['high']) / 2:.6g}")}
+                         for c in near_clusters(r)],
             "ote": r.get("ote"), "magnet": r.get("magnet"), "forming": r.get("forming"),
             "plan": {k: p.get(k) for k in ("side", "status", "entry", "stop", "targets", "note", "zone")} if p else None,
             "touches": touches[-8:],
@@ -170,8 +178,14 @@ async def yearly_data(tf: str = "1week") -> dict:
     for s in [x.strip() for x in DEFAULT.split(",")]:
         r = await _safe(yc.run(s), {}) or {}
         daily = yc.cached_daily(s)
+        radar = None
+        try:
+            from services import level_radar
+            radar = await level_radar.status_of(s)
+        except Exception:
+            pass
         if r.get("ok") and daily:
-            tiles.append(yearly_tile(r, daily, tf, [t for t in touches if t.get("symbol") == s]))
+            tiles.append(yearly_tile(r, daily, tf, [t for t in touches if t.get("symbol") == s], radar))
     return {"tf": tf, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "tiles": tiles}
 
 
@@ -196,6 +210,15 @@ async def walls_detail(symbol: str, tf: str = "1h"):
     if hit and time.time() - hit[0] < 300:
         return hit[1]
     out = {"ok": True, "tf": tf, **(await _wall_tile(sym, tf, 400))}
+    try:                                                   # level radar: fresh / tapped / broken per wall
+        from services import level_radar
+        st = await level_radar.status_of(sym)
+        for w in out["walls"]:
+            hit = st.get(f"{sym}:wall:{w.get('key') or w['label']}:{out.get('asof')}")
+            if hit:
+                w.update(status=hit.get("status"), taps=hit.get("taps"))
+    except Exception:
+        pass
     _detail_cache[key] = (time.time(), out)
     return out
 

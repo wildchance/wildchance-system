@@ -359,6 +359,13 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/radar")
+async def radar(notify: bool = False, symbol: Optional[str] = None):
+    """Level radar: dealer walls + yearly zones, mitigation status, approach + wall-update alerts."""
+    from services import level_radar as lr
+    return await lr.run(notify=notify, only=[symbol] if symbol else None)
+
+
 @router.get("/zones")
 async def zones(notify: bool = False):
     """Yearly CBDR zone watch: check the latest 1h candle against every zone; alert on new taps."""

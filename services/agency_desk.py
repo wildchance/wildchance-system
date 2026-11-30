@@ -202,6 +202,14 @@ async def packet(symbol: str) -> Dict:
             out["vix"] = macro_cached().get("vix")
     except Exception:
         pass
+    try:                                                  # level radar: what is fresh vs already mitigated
+        from services import level_radar
+        m = ((await level_radar.summary()).get("markets") or {})
+        r = next((v for k, v in m.items() if k.replace("/", "") == sym), None)
+        if r and not r.get("error"):
+            out["level_radar"] = {k: r.get(k) for k in ("fresh", "tapped", "broken", "fresh_above", "fresh_below")}
+    except Exception:
+        pass
     try:
         from services import backtest
         z = await backtest.edge("z", sym)

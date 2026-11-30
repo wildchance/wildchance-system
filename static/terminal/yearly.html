@@ -183,10 +183,11 @@ function info(t, last) {
       <td class="num">${fmt(b.low, px)}</td><td class="num">${fmt(b.high, px)}</td><td class="num">${esc(b.position)}</td>
       <td class="num">${b.peak && b.peak.up != null ? b.peak.up + " / " + b.peak.down : "—"}</td></tr>`).join("");
   const zones = [
-    ...t.clusters.map(c => ({k: (c.in_ote ? "✨ " : "") + "cluster", lo: c.low, hi: c.high, mid: c.mid, why: (c.members || []).join(", ")})),
+    ...t.clusters.map(c => ({k: (c.in_ote ? "✨ " : "") + "cluster", lo: c.low, hi: c.high, mid: c.mid, why: (c.members || []).join(", "), st: c.status, taps: c.taps})),
     ...(t.ote ? [{k: "OTE", lo: Math.min(t.ote.zone_bottom, t.ote.zone_top), hi: Math.max(t.ote.zone_bottom, t.ote.zone_top), mid: t.ote.sweet, why: `${t.ote.leg} leg ${t.ote.from}→${t.ote.to}`}] : []),
     ...(t.magnet ? [{k: "magnet", lo: t.magnet.mean, hi: t.magnet.mean, mid: t.magnet.mean, why: `${t.magnet.year} mean · crossed ${t.magnet.crosses}×`}] : []),
   ].sort((x, y) => y.mid - x.mid).map(z => `<tr><td class="amber">${esc(z.k)}</td><td class="num">${fmt(z.lo, px)}${z.hi !== z.lo ? "–" + fmt(z.hi, px) : ""}</td>
+      <td>${z.st === "fresh" ? '<span class="up">FRESH</span>' : z.st === "tapped" ? `<span class="warn">tapped ×${z.taps || 1}</span>` : z.st === "broken" ? '<span class="down">broken</span>' : '<span class="muted">—</span>'}</td>
       <td class="num ${z.mid > px ? "down" : "up"}">${dist(z.mid)}</td><td class="wrap muted">${esc(z.why)}</td></tr>`).join("");
   const p = t.plan;
   const plan = !p ? '<div class="muted">no plan</div>' : p.status === "limit"
@@ -198,7 +199,7 @@ function info(t, last) {
   const taps = (t.touches || []).slice(-8).reverse().map(x => `<tr><td>${esc(x.t.slice(0, 16))}</td><td class="amber">${esc(x.kind)}</td>
       <td class="num">${fmt(x.price, px)}</td><td>${x.desk ? "desk " + esc(x.desk) : ""}</td></tr>`).join("");
   document.getElementById("tables").innerHTML =
-    `<div class="tbl"><h3>Zones (nearest)</h3><table><tr><th>zone</th><th>range</th><th>distance</th><th>members</th></tr>${zones}</table></div>` +
+    `<div class="tbl"><h3>Zones (nearest)</h3><table><tr><th>zone</th><th>range</th><th>radar</th><th>distance</th><th>members</th></tr>${zones}</table></div>` +
     `<div class="tbl"><h3>Plan</h3>${plan}${(t.runner_odds || []).map(r => `<div class="note muted">${esc(r)}</div>`).join("")}</div>` +
     `<div class="tbl"><h3>Yearly boxes</h3><table><tr><th>year</th><th>low</th><th>high</th><th>now at</th><th>peak up / down</th></tr>${yrs}</table>` +
     (t.history ? `<div class="note muted">${t.history.years}y history (${esc(t.history.span)}): median run ${t.history.median_up} / ${t.history.median_down}</div>` : "") + `</div>` +

@@ -169,11 +169,13 @@ function drawDesk(t) {
     `<span><b>ATR</b> ${fmt(aNow, px)}</span><span><b>AO</b> <span class="${aoNow && aoNow.value >= 0 ? "up" : "down"}">${aoState}</span></span>`;
   const rows = [...t.walls].sort((a, b) => b.price - a.price).map(w => {
     const d = w.price - px;
-    return `<tr><td class="${w.kind === "ceiling" ? "down" : w.kind === "floor" ? "up" : "muted"}">${esc(w.kind)}</td><td>${esc(w.label)}</td>
+    const stt = w.status === "fresh" ? '<span class="up">FRESH</span>' : w.status === "tapped" ? `<span class="warn">tapped ×${w.taps || 1}</span>`
+              : w.status === "broken" ? '<span class="down">broken</span>' : '<span class="muted">—</span>';
+    return `<tr><td class="${w.kind === "ceiling" ? "down" : w.kind === "floor" ? "up" : "muted"}">${esc(w.kind)}</td><td>${esc(w.label)}</td><td>${stt}</td>
       <td class="num">${fmt(w.price, px)}</td><td class="num ${d > 0 ? "down" : "up"}">${pct(w.price, px)}</td>
       <td class="num">${aNow ? (d / aNow).toFixed(1) + " ATR" : ""}</td></tr>`;
   }).join("");
-  document.getElementById("wtable").innerHTML = rows ? `<tr><th>kind</th><th>wall</th><th>price</th><th>distance</th><th>in ATR</th></tr>${rows}` : "";
+  document.getElementById("wtable").innerHTML = rows ? `<tr><th>kind</th><th>wall</th><th>radar</th><th>price</th><th>distance</th><th>in ATR</th></tr>${rows}` : "";
 }
 
 async function openDetail(sym) {
