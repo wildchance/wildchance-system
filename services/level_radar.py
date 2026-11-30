@@ -144,6 +144,14 @@ def _daily_atr(daily: List, n: int = 14) -> Optional[float]:
     return sum(trs[-n:]) / n
 
 
+def _hourly_atr(bars: List[Dict], sst: Dict) -> Optional[float]:
+    """Daily-ATR stand-in from recent 1h candles (≈ mean hourly range × √24), kept between scans."""
+    if len(bars) >= 12:
+        rng = sum(b["high"] - b["low"] for b in bars[-24:]) / len(bars[-24:])
+        sst["atr_h"] = rng * 24 ** 0.5
+    return sst.get("atr_h")
+
+
 async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
     from services import yearly_cbdr as yc, zone_watch
     from services.options_levels import run as opt_run
@@ -157,16 +165,18 @@ async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
         o = {}
     walls = [{"label": x["label"], "price": x["price"], "key": x.get("key")} for x in o.get("levels", [])] if o.get("ok") else []
     r, daily = {}, []
-    try:
-        r = await yc.run(symbol)
-        daily = yc.cached_daily(symbol)
-    except Exception:
-        pass
+    from routes.yearly import DEFAULT
+    if symbol in [x.strip() for x in DEFAULT.split(",")]:   # yearly zones only where the yearly card already
+        try:                                              # runs — other markets would cost TwelveData credits
+            r = await yc.run(symbol)
+            daily = yc.cached_daily(symbol)
+        except Exception:
+            pass
     tol = yc.tolerance(symbol, live) if live else 0.0
     levels = merge(symbol, walls, o.get("asof"), zone_watch.zones(r) if r.get("ok") else [], tol / 3)
     now = time.time()
     lv = update(levels, bars, state, now)
-    atr = _daily_atr(daily)
+    atr = _daily_atr(daily) or _hourly_atr(bars, sst)                    # no yearly bars → ATR from 1h candles
     events: List[str] = []
     warm = not sst.get("last_t")                            # first scan of this market: learn, don't alert
     near = approaching(lv, live, atr, state)

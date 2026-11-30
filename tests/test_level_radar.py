@@ -70,6 +70,7 @@ def test_first_scan_learns_without_alerts(monkeypatch):
         return {"ok": False}
     monkeypatch.setattr(yearly_cbdr, "run", yrun)
     monkeypatch.setattr(yearly_cbdr, "cached_daily", lambda s: [(None, 1, 3700, 3600, 3650)] * 20)
+    monkeypatch.setattr(lr, "_hourly_atr", lambda b, s: 100.0)
     state = {}
     loop = asyncio.new_event_loop()
     try:
@@ -83,3 +84,25 @@ def test_first_scan_learns_without_alerts(monkeypatch):
     finally:
         loop.close()
     assert any("approaching FRESH" in e for e in r2["events"]) and sent
+
+
+def test_non_yearly_market_never_fetches_yearly_history(monkeypatch):
+    from services import options_levels, yearly_cbdr
+
+    async def bars(symbol, since):
+        return [{"t": f"2026-11-30T{h:02d}:00:00", "high": 1.10 + h / 1e4, "low": 1.09, "close": 1.095} for h in range(20)]
+
+    async def opt(symbol, live):
+        return {"ok": True, "asof": "2026-11-27", "levels": []}
+
+    async def boom(s):
+        raise AssertionError("yearly run (TwelveData) must not be called for EUR/AUD")
+    monkeypatch.setattr(lr, "_bars_since", bars)
+    monkeypatch.setattr(options_levels, "run", opt)
+    monkeypatch.setattr(yearly_cbdr, "run", boom)
+    loop = asyncio.new_event_loop()
+    try:
+        r = loop.run_until_complete(lr.scan("EUR/AUD", {}, False))
+    finally:
+        loop.close()
+    assert r["atr"] and r["atr"] > 0                           # ATR from the hourly candles instead
