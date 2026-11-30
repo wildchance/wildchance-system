@@ -555,6 +555,9 @@ async def scan(symbols: Optional[List[str]] = None, notify: bool = False) -> Dic
                     from services import fx_rotation as _fxr
                     if not (await _fxr.exposure_for(sym, side))["allow"]:
                         continue                                       # same currency bet already on
+                    from services import signal_tracker as _st
+                    if await _st.has_open(sym, side):
+                        continue                                       # this trade is already on (any day)
                     try:
                         from services import regime as _rg
                         await _rg.risk_for(sym)                        # sizes the lot ladder on the card

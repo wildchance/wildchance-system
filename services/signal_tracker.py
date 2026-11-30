@@ -56,6 +56,37 @@ def new_signal(symbol: str, side: str, entry: float, stop: float, targets: List[
             "stop_now": float(stop), "closed_at": None, "pips": None, "votes": dict(votes or {})}
 
 
+def same_trade(r: Dict, s: Dict, tol: float = 0.0015) -> bool:
+    """An OPEN record for the same market + side whose stop is the same level (± 0.15 %) is the same
+    trade — a next-day re-send with a nudged entry (NZD/USD 0.54552 → 0.54511, stop 0.54784) included."""
+    return (r.get("result") == "open" and r["symbol"] == s["symbol"] and r["side"] == s["side"]
+            and abs(r["stop"] - s["stop"]) <= tol * abs(s["stop"]))
+
+
+async def has_open(symbol: str, side: str) -> bool:
+    """Is a trade on this market + side still open in the tracker (any day)?"""
+    sym, sd = symbol.upper(), ("BUY" if str(side).upper() in ("BUY", "LONG") else "SELL")
+    return any(r["result"] == "open" and r["symbol"] == sym and r["side"] == sd for r in await _load())
+
+
+def dedupe(rows: List[Dict]) -> int:
+    """Mark later copies of the same open trade as 'duplicate' (kept for the record, never stepped
+    or counted). Returns how many were marked."""
+    n = 0
+    opens = sorted([r for r in rows if r.get("result") == "open"], key=lambda r: r["sent_at"])
+    for i, r in enumerate(opens):
+        if r.get("result") != "open":
+            continue
+        for later in opens[i + 1:]:
+            if later.get("result") == "open" and same_trade(r, later):
+                later["result"] = "duplicate"
+                later["closed_at"] = time.time()
+                if later.get("source") and later["source"] not in r["source"].split("+"):
+                    r["source"] = f"{r['source']}+{later['source']}"
+                n += 1
+    return n
+
+
 async def record(symbol: str, side: str, entry: float, stop: float, targets: List[float], source: str,
                  pending: bool = False, votes: Optional[Dict] = None) -> Optional[Dict]:
     try:
@@ -70,6 +101,9 @@ async def record(symbol: str, side: str, entry: float, stop: float, targets: Lis
                 if s["source"] not in r["source"].split("+"):
                     r["source"] = f"{r['source']}+{s['source']}"
                     await _save(rows)
+                return r
+        for r in rows:                         # same open trade re-sent later (same market, side and stop) → one record
+            if same_trade(r, s):
                 return r
         for r in rows:                         # same signal re-sent the same day → keep one
             if (r["symbol"], r["side"], r["source"], round(r["entry"], 3)) == \
@@ -156,6 +190,8 @@ def _bars_ts(bars: List[Dict]) -> List[Dict]:
 
 
 _check_lock = None
+_last_fetch: Dict[str, float] = {}
+FETCH_EVERY_S = 14 * 60                    # one 15-min-bar fetch per open market per bar
 
 
 async def check() -> Dict:
@@ -172,15 +208,19 @@ async def _check() -> Dict:
     from services.flash_card import post
     from services.ohlc_service import fetch_ohlc_raw
     rows = await _load()
+    dups = dedupe(rows)
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
         by_sym.setdefault(r["symbol"], []).append(r)
     posted, closed = [], []
     for sym, sigs in by_sym.items():
-        oldest = min(s["sent_at"] for s in sigs)
-        age_h = (time.time() - oldest) / 3600
-        interval, n = ("5min", 300) if age_h <= 24 else ("15min", 300)
+        # 15-min bars: the EA pushes M15 (free); 5-min bars were TwelveData-only — 288 credits a day
+        # per open market, the reason the daily credits ran out and EUR/CHF never resolved.
+        interval, n = "15min", 300
+        if time.time() - _last_fetch.get(sym, 0) < FETCH_EVERY_S:
+            continue
+        _last_fetch[sym] = time.time()
         try:
             bars = _bars_ts(await fetch_ohlc_raw(sym if "/" in sym or len(sym) != 6 else f"{sym[:3]}/{sym[3:]}",
                                                  interval, n, timezone="UTC"))
@@ -201,7 +241,7 @@ async def _check() -> Dict:
                     from services import snapshots
                     await snapshots.close(s)
     partials = await partial_alerts([r for r in rows if r["result"] == "open"])
-    if open_rows:
+    if open_rows or dups:
         await _save(rows)
     return {"open": sum(1 for r in rows if r["result"] == "open"), "flash_cards": posted, "closed": closed,
             "partials": partials}
