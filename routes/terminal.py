@@ -117,11 +117,11 @@ def weekly_bars(daily: list) -> list:
 
 
 def near_clusters(r: dict, n: int = 5) -> list:
-    """The n clusters nearest price + every golden one (inside the OTE) — the rest is chart noise."""
+    """The n clusters nearest price + golden ones (inside the OTE) within 10 % of price, max 8."""
     px = r.get("price") or 0
     cl = sorted(r.get("clusters") or [], key=lambda c: abs((c.get("mid") or 0) - px))
-    keep = cl[:n] + [c for c in cl[n:] if c.get("in_ote")]
-    return sorted(keep, key=lambda c: c.get("mid") or 0)
+    keep = cl[:n] + [c for c in cl[n:] if c.get("in_ote") and px and abs((c.get("mid") or 0) / px - 1) <= 0.10]
+    return sorted(keep[:8], key=lambda c: c.get("mid") or 0)
 
 
 def yearly_tile(r: dict, daily: list, tf: str, touches: list) -> dict:
@@ -142,7 +142,19 @@ def yearly_tile(r: dict, daily: list, tf: str, touches: list) -> dict:
             "clusters": [{k: c.get(k) for k in ("low", "high", "mid", "members", "in_ote")} for c in near_clusters(r)],
             "ote": r.get("ote"), "magnet": r.get("magnet"), "forming": r.get("forming"),
             "plan": {k: p.get(k) for k in ("side", "status", "entry", "stop", "targets", "note", "zone")} if p else None,
-            "touches": touches[-8:]}
+            "touches": touches[-8:],
+            "runner_odds": [x for x in (yc_runner(r["symbol"], y["year"], y.get("peak") or {})
+                                        for y in (r.get("years") or [])[-2:]) if x],
+            "history": {k: (r.get("history") or {}).get(k) for k in ("years", "span", "median_up", "median_down")}
+            if r.get("history") else None}
+
+
+def yc_runner(symbol: str, year: int, peak: dict):
+    try:
+        from services.yearly_cbdr import runner_line
+        return runner_line(symbol, year, peak)
+    except Exception:
+        return None
 
 
 async def yearly_data(tf: str = "1week") -> dict:

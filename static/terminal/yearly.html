@@ -5,151 +5,223 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Yearly CBDR Map</title>
 <style>
-  :root { --bg:#0b0f14; --panel:#121821; --line:#1f2a36; --text:#d7e0ea; --muted:#7f8ea3;
-          --up:#2bd47d; --down:#ff5c6c; --warn:#f5b84b; --accent:#4cc3ff; --ote:#b48cff; --mag:#4c8dff; }
+  :root { --bg:#07090c; --panel:#0f141b; --panel2:#0b1016; --line:#1c2531; --text:#e3e8ef; --muted:#7f8ea3;
+          --amber:#f5a623; --up:#2bd47d; --down:#ff5c6c; --warn:#f5b84b; --accent:#4cc3ff; --ote:#b48cff; --mag:#4c8dff; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  header { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line);
-           position:sticky; top:0; background:var(--bg); z-index:3; }
-  header h1 { font-size:15px; margin:0; letter-spacing:.08em; color:var(--accent); }
+  header { display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line);
+           position:sticky; top:0; background:var(--bg); z-index:5; }
+  header h1 { font-size:15px; margin:0; letter-spacing:.1em; color:var(--amber); }
   header a { color:var(--muted); text-decoration:none; } header a:hover { color:var(--text); }
   .meta { color:var(--muted); }
-  .tfs button { background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:6px;
+  .seg button { background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:4px;
                 padding:3px 10px; font:inherit; cursor:pointer; }
-  .tfs button.on { color:var(--text); border-color:var(--accent); }
+  .seg button.on { color:var(--amber); border-color:var(--amber); }
   .legend span { margin-right:10px; white-space:nowrap; }
-  .legend i { display:inline-block; width:14px; height:0; border-top:2px solid; vertical-align:middle; margin-right:4px; }
-  main { display:grid; gap:12px; padding:12px 16px 32px; grid-template-columns:repeat(auto-fill, minmax(440px, 1fr)); }
-  @media (max-width: 520px) { main { grid-template-columns:1fr; } }
-  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px 10px; min-width:0; }
-  .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
-  .sym { font-weight:600; letter-spacing:.04em; }
-  .px { font-variant-numeric:tabular-nums; }
-  .sub { color:var(--muted); font-size:11px; margin:2px 0 6px; }
-  .chart { height:320px; width:100%; }
-  .years { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11px; margin-top:6px; }
-  .years b { font-weight:normal; }
-  .plan { margin-top:6px; font-size:12px; }
-  .touch { font-size:11px; color:var(--muted); margin-top:4px; }
-  .up { color:var(--up); } .down { color:var(--down); } .muted { color:var(--muted); } .warn { color:var(--warn); }
+  .legend i { display:inline-block; width:14px; height:6px; vertical-align:middle; margin-right:4px; border-radius:2px; }
+
+  .desk { display:grid; grid-template-columns:minmax(0, 1fr) 300px; gap:12px; padding:12px 16px 24px; }
+  .detail { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px 12px; min-width:0; }
+  .dtop { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:6px 14px; }
+  .dsym { font-size:18px; font-weight:600; letter-spacing:.06em; color:var(--amber); }
+  .dpx { font-size:18px; font-variant-numeric:tabular-nums; }
+  .dsub { color:var(--muted); font-size:11px; margin:2px 0 6px; }
+  .stats { display:flex; flex-wrap:wrap; gap:4px 18px; font-size:12px; margin-bottom:6px; }
+  .stats b { font-weight:normal; color:var(--amber); }
+  #mainChart { height:min(62vh, 620px); min-height:360px; }
+  #indChart { height:130px; }
+  .wc-now { position:absolute; right:88px; bottom:34px; z-index:4; display:none; background:#16202c; color:var(--accent);
+            border:1px solid #2c3a4a; border-radius:6px; padding:3px 9px; font:12px ui-monospace, Menlo, Consolas, monospace; cursor:pointer; }
+  .wc-now:hover { border-color:var(--accent); }
+  .wc-legend, .wc-ind-legend { position:absolute; left:8px; top:6px; z-index:4; font-size:11px; color:var(--text);
+            background:rgba(15,20,27,.85); padding:1px 6px; border-radius:4px; pointer-events:none; font-variant-numeric:tabular-nums; }
+
+  .tables { display:grid; grid-template-columns:repeat(auto-fit, minmax(360px, 1fr)); gap:10px 18px; margin-top:12px; }
+  .tbl h3 { margin:0 0 4px; font-size:11px; letter-spacing:.12em; color:var(--amber); text-transform:uppercase; font-weight:normal; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  td, th { padding:3px 6px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { color:var(--muted); font-weight:normal; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.wrap { white-space:normal; }
+  .note { font-size:12px; margin-top:4px; }
+
+  .side { position:sticky; top:56px; align-self:start; max-height:calc(100vh - 72px); overflow-y:auto;
+          background:var(--panel); border:1px solid var(--line); border-radius:6px; }
+  .side h2 { font-size:11px; margin:0; padding:10px 12px 6px; color:var(--amber); letter-spacing:.12em; text-transform:uppercase; font-weight:normal; }
+  .row { display:block; width:100%; text-align:left; background:none; border:0; border-top:1px solid var(--line);
+         color:var(--text); font:inherit; padding:8px 12px; cursor:pointer; }
+  .row:hover { background:var(--panel2); }
+  .row.on { background:#141c26; box-shadow:inset 3px 0 0 var(--amber); }
+  .r1, .r2 { display:flex; justify-content:space-between; gap:8px; }
+  .r2 { font-size:11px; color:var(--muted); margin-top:2px; }
+  .badge { font-size:10px; padding:0 5px; border:1px solid var(--line); border-radius:3px; }
+  .up { color:var(--up); } .down { color:var(--down); } .muted { color:var(--muted); } .warn { color:var(--warn); } .amber { color:var(--amber); }
   .err { color:var(--down); padding:16px; }
+
+  @media (max-width: 900px) {
+    .desk { grid-template-columns:1fr; }
+    .side { position:static; max-height:none; order:-1; display:flex; overflow-x:auto; }
+    .side h2 { display:none; }
+    .row { border-top:0; border-left:1px solid var(--line); min-width:170px; }
+    .tables { grid-template-columns:1fr; }
+  }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="/static/terminal/wc-charts.js"></script>
 </head>
 <body>
 <header>
   <h1>YEARLY CBDR MAP</h1>
-  <span class="tfs" id="tfs"><button data-tf="1week">W1</button><button data-tf="1day">D1</button></span>
+  <span class="seg" id="tfs"><button data-tf="1week">W1</button><button data-tf="1day">D1</button></span>
   <span class="legend meta">
-    <span><i style="border-color:var(--warn)"></i>cluster</span><span><i style="border-color:var(--ote)"></i>OTE</span>
-    <span><i style="border-color:var(--mag)"></i>magnet</span><span><i style="border-color:var(--accent)"></i>plan</span>
-    <span>▲▼ zone taps</span></span>
+    <span><i style="background:rgba(245,184,75,.6)"></i>cluster</span><span><i style="background:rgba(180,140,255,.6)"></i>OTE</span>
+    <span><i style="background:#4c8dff"></i>magnet</span><span><i style="background:#4cc3ff"></i>plan</span><span>▲▼ zone taps</span></span>
   <span class="meta" id="asof">loading…</span>
-  <a href="/terminal">← terminal</a> <a href="/terminal/walls">walls</a>
+  <a href="/terminal">← terminal</a> <a href="/terminal/walls">dealer walls</a>
 </header>
-<main id="grid"></main>
+
+<div class="desk">
+  <div class="detail">
+    <div class="dtop"><span class="dsym" id="dsym">—</span><span class="dpx" id="dpx"></span></div>
+    <div class="dsub" id="dsub"></div>
+    <div class="stats" id="dstats"></div>
+    <div id="mainChart"></div>
+    <div id="indChart"></div>
+    <div class="tables" id="tables"></div>
+  </div>
+  <nav class="side" id="side"><h2>Markets</h2></nav>
+</div>
+
 <script>
 let token = new URLSearchParams(location.search).get("token") || "";
 try {
   if (token) { localStorage.setItem("wc_ops", token); history.replaceState(null, "", location.pathname); }
   else { token = localStorage.getItem("wc_ops") || ""; }
 } catch (e) {}
-let tf = "1week";
-try { tf = localStorage.getItem("wc_yearly_tf") || "1week"; } catch (e) {}
+const store = {get: (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } },
+               set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} }};
+let tf = store.get("wc_yearly_tf", "1week"), sel = store.get("wc_yearly_sym", "XAU/USD"), data = null, desk = null;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
-const dec = p => p >= 1000 ? 1 : p >= 100 ? 2 : p >= 10 ? 3 : 5;
-const fmt = (v, p) => v == null ? "—" : Number(v).toLocaleString(undefined, {minimumFractionDigits: dec(p ?? v), maximumFractionDigits: dec(p ?? v)});
+const dec = WC.dec, fmt = WC.fmt;
+const pct = (a, b) => b ? ((a / b - 1) * 100).toFixed(2) + "%" : "";
 const YEAR_COLORS = ["#5b6b80", "#7a6cc4", "#3fa7a0", "#c48a3f", "#c45c8a", "#5c8ac4", "#9ac43f", "#e0e6ee"];
-let charts = [];
+const ycol = y => YEAR_COLORS[y % YEAR_COLORS.length];
 
-function drawTile(t, el) {
-  const chart = LightweightCharts.createChart(el, {
-    autoSize: true,
-    layout: {background: {type: "solid", color: "#121821"}, textColor: "#7f8ea3", fontSize: 10,
-             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"},
-    grid: {vertLines: {color: "#18212c"}, horzLines: {color: "#18212c"}},
-    rightPriceScale: {borderColor: "#1f2a36"}, timeScale: {borderColor: "#1f2a36"},
-    crosshair: {mode: 0},
-  });
+function destroyDesk() { if (desk) { desk.forEach(c => c.remove()); desk = null; } }
+
+function draw(t) {
+  destroyDesk();
+  const px = t.price, prec = dec(px);
+  const mainEl = document.getElementById("mainChart"), indEl = document.getElementById("indChart");
+  mainEl.innerHTML = ""; indEl.innerHTML = "";
+  const main = LightweightCharts.createChart(mainEl, WC.base({timeScale: {visible: false}}));
   const bars = t.bars.map(b => ({time: b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
   const first = bars[0].time, last = bars[bars.length - 1].time;
-  // yearly boxes: top + bottom bands across the window each box is alive (Jan Y → Dec Y+1)
-  t.boxes.forEach((b, i) => {
+  for (const b of t.boxes) {                                  // each Q1 box as a band over its live window
     const s0 = Math.max(b.start, first), s1 = Math.min(b.end, last);
-    if (s1 <= s0) return;
     const pts = bars.filter(x => x.time >= s0 && x.time <= s1).map(x => x.time);
-    if (pts.length < 2) return;
-    const color = YEAR_COLORS[(b.year) % YEAR_COLORS.length];
+    if (pts.length < 2) continue;
     for (const lvl of [b.high, b.low]) {
-      const ls = chart.addLineSeries({color, lineWidth: b.year === t.control ? 2 : 1, priceLineVisible: false,
-                                      lastValueVisible: false, crosshairMarkerVisible: false,
-                                      autoscaleInfoProvider: () => null});
+      const ls = main.addLineSeries({color: ycol(b.year), lineWidth: b.year === t.control ? 3 : 1, priceLineVisible: false,
+                                     lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null});
       ls.setData(pts.map(time => ({time, value: lvl})));
     }
-  });
-  const series = chart.addCandlestickSeries({
-    upColor: "#2bd47d", downColor: "#ff5c6c", borderVisible: false, wickUpColor: "#2bd47d", wickDownColor: "#ff5c6c",
-    priceFormat: {type: "price", precision: dec(t.price), minMove: Math.pow(10, -dec(t.price))},
-  });
-  series.setData(bars);
-  const lo = Math.min(...bars.map(b => b.low)), hi = Math.max(...bars.map(b => b.high)), pad = (hi - lo) * 0.15;
+  }
+  const candles = main.addCandlestickSeries({upColor: "#2bd47d", downColor: "#ff5c6c", borderVisible: false,
+    wickUpColor: "#2bd47d", wickDownColor: "#ff5c6c", priceFormat: {type: "price", precision: prec, minMove: Math.pow(10, -prec)}});
+  candles.setData(bars);
+  const lo = Math.min(...bars.map(b => b.low)), hi = Math.max(...bars.map(b => b.high)), pad = (hi - lo) * 0.2;
   const inView = p => p >= lo - pad && p <= hi + pad;
-  const line = (price, color, title, style = LightweightCharts.LineStyle.Solid, width = 1, label = true) =>
-    inView(price) && series.createPriceLine({price, color, lineWidth: width, lineStyle: style, axisLabelVisible: label, title});
-  for (const l of t.ladder) {                                  // control year's ladder (whole + half steps)
-    if (["0", "1"].includes(l.k)) continue;                    // box edges already drawn as bands
-    line(l.price, "#3a4757", l.k, LightweightCharts.LineStyle.Dotted, 1, false);
+  const line = (price, color, title, style, width, label) => inView(price) &&
+    candles.createPriceLine({price, color, lineWidth: width || 1, lineStyle: style ?? LightweightCharts.LineStyle.Solid, axisLabelVisible: !!label, title: title || ""});
+  for (const l of t.ladder) if (!["0", "1"].includes(l.k)) line(l.price, "#2a3644", l.k, LightweightCharts.LineStyle.Dotted, 1, Math.abs(l.price - px) / px < 0.08);
+  for (const c of t.clusters) {                               // zone band + labelled centre
+    line(c.mid, c.in_ote ? "rgba(245,184,75,.35)" : "rgba(245,184,75,.18)", "", LightweightCharts.LineStyle.Solid, 4, false);
+    line(c.mid, "rgba(245,184,75,.95)", (c.in_ote ? "✨ " : "") + "cluster", LightweightCharts.LineStyle.Solid, 1, true);
   }
-  for (const c of t.clusters) line(c.mid, "#f5b84b", (c.in_ote ? "✨" : "") + "cluster", LightweightCharts.LineStyle.Solid, c.in_ote ? 2 : 1, false);
   if (t.ote) {
-    line(t.ote.zone_top, "#b48cff", "OTE", LightweightCharts.LineStyle.Dashed, 1, false);
-    line(t.ote.zone_bottom, "#b48cff", "", LightweightCharts.LineStyle.Dashed, 1, false);
+    line(t.ote.zone_top, "rgba(180,140,255,.9)", "OTE", LightweightCharts.LineStyle.Dashed, 1, true);
+    line(t.ote.zone_bottom, "rgba(180,140,255,.9)", "", LightweightCharts.LineStyle.Dashed, 1, true);
+    if (t.ote.sweet != null) line(t.ote.sweet, "rgba(180,140,255,.35)", "0.705", LightweightCharts.LineStyle.Solid, 4, false);
   }
-  if (t.magnet) line(t.magnet.mean, "#4c8dff", "magnet " + t.magnet.year, LightweightCharts.LineStyle.LargeDashed, 1, false);
+  if (t.magnet) line(t.magnet.mean, "#4c8dff", "magnet " + t.magnet.year, LightweightCharts.LineStyle.LargeDashed, 1, true);
   const p = t.plan;
   if (p && p.status === "limit") {
-    line(p.entry, "#4cc3ff", p.side + " limit", LightweightCharts.LineStyle.Solid, 2);
-    line(p.stop, "#ff5c6c", "SL", LightweightCharts.LineStyle.Dashed);
-    (p.targets || []).forEach(x => line(x.price, "#2bd47d", x.name, LightweightCharts.LineStyle.Dashed));
-  } else if (p && p.zone != null) {
-    line(p.zone, "#4cc3ff", p.side + " zone (far)", LightweightCharts.LineStyle.Dotted);
-  }
-  // zone taps as markers on the nearest candle
+    line(p.entry, "#4cc3ff", p.side + " limit", LightweightCharts.LineStyle.Solid, 2, true);
+    line(p.stop, "#ff5c6c", "SL", LightweightCharts.LineStyle.Dashed, 1, true);
+    (p.targets || []).forEach(x => line(x.price, "#2bd47d", x.name, LightweightCharts.LineStyle.Dashed, 1, true));
+  } else if (p && p.zone != null) line(p.zone, "#4cc3ff", p.side + " zone (far)", LightweightCharts.LineStyle.Dotted, 1, true);
   const times = bars.map(b => b.time);
-  const markers = (t.touches || []).map(x => {
+  candles.setMarkers((t.touches || []).map(x => {
     const ts = Date.parse(x.t.replace(" ", "T") + (x.t.length <= 19 ? "Z" : "")) / 1000;
     let k = times.findIndex(v => v > ts); k = k < 0 ? times.length - 1 : Math.max(0, k - 1);
     const below = x.price <= (x.low + x.high) / 2;
-    return {time: times[k], position: below ? "belowBar" : "aboveBar", color: "#f5b84b",
-            shape: below ? "arrowUp" : "arrowDown", text: x.kind};
-  }).sort((a, b) => a.time - b.time);
-  series.setMarkers(markers);
-  chart.timeScale().fitContent();
-  charts.push(chart);
+    return {time: times[k], position: below ? "belowBar" : "aboveBar", color: "#f5b84b", shape: below ? "arrowUp" : "arrowDown", text: x.kind};
+  }).sort((a, b) => a.time - b.time));
+  const ind = WC.indicators(indEl, t.bars, prec, tf);
+  WC.sync([main, ind.chart], [candles, ind.series[0]], [bars, ind.datas[0]]);
+  WC.legend(mainEl, main, candles, bars, prec);
+  WC.nowButton(mainEl, main, bars.length);
+  main.timeScale().fitContent();
+  desk = [main, ind.chart];
+  info(t, ind.last);
 }
 
-function planText(t) {
+function info(t, last) {
+  const px = t.price, a = last.atr ? last.atr.value : null;
+  const ctrl = t.boxes.find(b => b.year === t.control);
+  document.getElementById("dsym").textContent = t.symbol;
+  document.getElementById("dpx").textContent = fmt(px);
+  document.getElementById("dsub").textContent = `range in control: ${t.control}${t.forming ? " · " + t.forming + " box forming (Jan–Mar)" : ""} · as of ${t.as_of} · ${t.bars.length} × ${tf === "1week" ? "W1" : "D1"}`;
+  const aoS = last.ao ? `${last.ao.value >= 0 ? "above zero" : "below zero"}, ${last.prevAo && last.ao.value >= last.prevAo.value ? "rising" : "falling"}` : "—";
+  document.getElementById("dstats").innerHTML =
+    (ctrl ? `<span><b>${ctrl.year} box</b> ${fmt(ctrl.low, px)}–${fmt(ctrl.high, px)} · now ${esc(ctrl.position)}</span>` : "") +
+    (t.magnet ? `<span><b>magnet</b> ${fmt(t.magnet.mean, px)} (${pct(t.magnet.mean, px)})</span>` : "") +
+    `<span><b>ATR</b> ${fmt(a, px)}</span><span><b>AO</b> <span class="${last.ao && last.ao.value >= 0 ? "up" : "down"}">${aoS}</span></span>`;
+  const dist = v => `${pct(v, px)}${a ? " · " + ((v - px) / a).toFixed(1) + " ATR" : ""}`;
+  const yrs = [...t.boxes].reverse().map(b => `<tr><td style="color:${ycol(b.year)}">${b.year}${b.year === t.control ? " ◆" : ""}</td>
+      <td class="num">${fmt(b.low, px)}</td><td class="num">${fmt(b.high, px)}</td><td class="num">${esc(b.position)}</td>
+      <td class="num">${b.peak && b.peak.up != null ? b.peak.up + " / " + b.peak.down : "—"}</td></tr>`).join("");
+  const zones = [
+    ...t.clusters.map(c => ({k: (c.in_ote ? "✨ " : "") + "cluster", lo: c.low, hi: c.high, mid: c.mid, why: (c.members || []).join(", ")})),
+    ...(t.ote ? [{k: "OTE", lo: Math.min(t.ote.zone_bottom, t.ote.zone_top), hi: Math.max(t.ote.zone_bottom, t.ote.zone_top), mid: t.ote.sweet, why: `${t.ote.leg} leg ${t.ote.from}→${t.ote.to}`}] : []),
+    ...(t.magnet ? [{k: "magnet", lo: t.magnet.mean, hi: t.magnet.mean, mid: t.magnet.mean, why: `${t.magnet.year} mean · crossed ${t.magnet.crosses}×`}] : []),
+  ].sort((x, y) => y.mid - x.mid).map(z => `<tr><td class="amber">${esc(z.k)}</td><td class="num">${fmt(z.lo, px)}${z.hi !== z.lo ? "–" + fmt(z.hi, px) : ""}</td>
+      <td class="num ${z.mid > px ? "down" : "up"}">${dist(z.mid)}</td><td class="wrap muted">${esc(z.why)}</td></tr>`).join("");
   const p = t.plan;
-  if (!p) return '<span class="muted">no plan</span>';
-  if (p.status === "limit")
-    return `<span class="${p.side === "BUY" ? "up" : "down"}">🎯 ${p.side} LIMIT ${fmt(p.entry, t.price)}</span> · SL ${fmt(p.stop, t.price)} · ` +
-           (p.targets || []).map(x => `${esc(x.name)} ${fmt(x.price, t.price)}`).join(" · ");
-  return `<span class="${p.side === "BUY" ? "up" : "down"}">${esc(p.side)} bias</span> — ${esc(p.note || p.status)}`;
+  const plan = !p ? '<div class="muted">no plan</div>' : p.status === "limit"
+    ? `<table><tr><th></th><th>price</th><th>distance</th></tr>
+        <tr><td class="${p.side === "BUY" ? "up" : "down"}">${esc(p.side)} limit</td><td class="num">${fmt(p.entry, px)}</td><td class="num">${dist(p.entry)}</td></tr>
+        <tr><td class="down">stop</td><td class="num">${fmt(p.stop, px)}</td><td class="num">${dist(p.stop)}</td></tr>
+        ${(p.targets || []).map(x => `<tr><td class="up">${esc(x.name)} ${x.rr != null ? "(" + x.rr + "R)" : ""}</td><td class="num">${fmt(x.price, px)}</td><td class="num">${dist(x.price)}</td></tr>`).join("")}</table>`
+    : `<div class="note"><span class="${p.side === "BUY" ? "up" : "down"}">${esc(p.side)} bias</span> — ${esc(p.note || p.status)}</div>`;
+  const taps = (t.touches || []).slice(-8).reverse().map(x => `<tr><td>${esc(x.t.slice(0, 16))}</td><td class="amber">${esc(x.kind)}</td>
+      <td class="num">${fmt(x.price, px)}</td><td>${x.desk ? "desk " + esc(x.desk) : ""}</td></tr>`).join("");
+  document.getElementById("tables").innerHTML =
+    `<div class="tbl"><h3>Zones (nearest)</h3><table><tr><th>zone</th><th>range</th><th>distance</th><th>members</th></tr>${zones}</table></div>` +
+    `<div class="tbl"><h3>Plan</h3>${plan}${(t.runner_odds || []).map(r => `<div class="note muted">${esc(r)}</div>`).join("")}</div>` +
+    `<div class="tbl"><h3>Yearly boxes</h3><table><tr><th>year</th><th>low</th><th>high</th><th>now at</th><th>peak up / down</th></tr>${yrs}</table>` +
+    (t.history ? `<div class="note muted">${t.history.years}y history (${esc(t.history.span)}): median run ${t.history.median_up} / ${t.history.median_down}</div>` : "") + `</div>` +
+    `<div class="tbl"><h3>Zone taps (hourly watch)</h3>${taps ? `<table><tr><th>time (UTC)</th><th>zone</th><th>price</th><th></th></tr>${taps}</table>` : '<div class="muted">no taps yet</div>'}</div>`;
 }
 
-function render(d) {
-  charts.forEach(c => c.remove()); charts = [];
-  const grid = document.getElementById("grid");
-  grid.innerHTML = d.tiles.map((t, i) => `<section>
-      <div class="top"><span class="sym">${esc(t.symbol)}</span><span class="px">${fmt(t.price)}</span></div>
-      <div class="sub">range in control: ${esc(t.control)}${t.forming ? " · " + t.forming + " box forming" : ""} · as of ${esc(t.as_of)}</div>
-      <div class="chart" id="y${i}"></div>
-      <div class="years">${t.boxes.map(b => `<b style="color:${YEAR_COLORS[b.year % YEAR_COLORS.length]}">${b.year}</b> now ${esc(b.position)}${b.peak && b.peak.up != null ? " (peak " + b.peak.up + " / " + b.peak.down + ")" : ""}`).join(" ")}</div>
-      <div class="plan">${planText(t)}</div>
-      ${(t.touches || []).slice(-3).reverse().map(x => `<div class="touch">▸ ${esc(x.t.slice(0, 16))} tapped ${esc(x.kind)} ${esc(x.label)} @ ${fmt(x.price, t.price)}${x.desk ? " · desk " + esc(x.desk) : ""}</div>`).join("")}
-    </section>`).join("") || '<div class="err">no yearly analysis cached yet — try again in a minute</div>';
-  d.tiles.forEach((t, i) => t.bars.length && drawTile(t, document.getElementById("y" + i)));
-  document.getElementById("asof").textContent = "as of " + d.as_of.replace("T", " ").replace("+00:00", "") + " UTC";
+function renderSide(d) {
+  document.getElementById("side").innerHTML = "<h2>Markets</h2>" + d.tiles.map(t => {
+    const ctrl = t.boxes.find(b => b.year === t.control), p = t.plan || {}, tap = (t.touches || []).slice(-1)[0];
+    const badge = p.status === "limit" ? `<span class="badge ${p.side === "BUY" ? "up" : "down"}">${p.side} limit</span>`
+      : p.side ? `<span class="badge muted">${p.side} bias</span>` : "";
+    return `<button class="row${t.symbol === sel ? " on" : ""}" data-sym="${esc(t.symbol)}">
+      <div class="r1"><span>${esc(t.symbol)}</span><span>${fmt(t.price)}</span></div>
+      <div class="r2"><span>${ctrl ? ctrl.year + " at " + esc(ctrl.position) : ""}</span>${badge}</div>
+      ${tap ? `<div class="r2"><span class="amber">tap ${esc(tap.kind)}</span><span>${esc(tap.t.slice(5, 16))}</span></div>` : ""}</button>`;
+  }).join("");
+}
+
+function select(sym) {
+  sel = sym; store.set("wc_yearly_sym", sym);
+  document.querySelectorAll(".row").forEach(r => r.classList.toggle("on", r.dataset.sym === sym));
+  const t = data && data.tiles.find(x => x.symbol === sym);
+  if (t && t.bars.length) draw(t);
 }
 
 async function load() {
@@ -157,17 +229,18 @@ async function load() {
   try {
     const r = await fetch("/terminal/yearly/data?tf=" + encodeURIComponent(tf), {headers: {"X-Ops-Token": token}});
     if (!r.ok) throw new Error(r.status === 401 ? "open /terminal?token=YOUR_OPS_TOKEN once — it is then remembered in this browser" : "HTTP " + r.status);
-    render(await r.json());
+    data = await r.json();
+    if (!data.tiles.length) throw new Error("no yearly analysis cached yet — try again in a minute");
+    if (!data.tiles.some(t => t.symbol === sel)) sel = data.tiles[0].symbol;
+    renderSide(data); select(sel);
+    document.getElementById("asof").textContent = "as of " + data.as_of.replace("T", " ").replace("+00:00", "") + " UTC";
   } catch (e) {
-    document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+    document.getElementById("dsub").innerHTML = `<span class="err">${esc(e.message)}</span>`;
     document.getElementById("asof").textContent = "";
   }
 }
-document.getElementById("tfs").addEventListener("click", e => {
-  const b = e.target.closest("button"); if (!b) return;
-  tf = b.dataset.tf; try { localStorage.setItem("wc_yearly_tf", tf); } catch (err) {}
-  load();
-});
+document.getElementById("side").addEventListener("click", e => { const b = e.target.closest(".row"); if (b) select(b.dataset.sym); });
+document.getElementById("tfs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; tf = b.dataset.tf; store.set("wc_yearly_tf", tf); load(); });
 load();
 setInterval(load, 15 * 60 * 1000);
 </script>

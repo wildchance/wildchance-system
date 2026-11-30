@@ -31,8 +31,13 @@
   .stats { display:flex; flex-wrap:wrap; gap:4px 16px; font-size:12px; margin-bottom:6px; }
   .stats b { font-weight:normal; color:var(--muted); }
   .pane-label { font-size:10px; color:var(--muted); letter-spacing:.08em; margin:6px 0 2px; }
-  #mainChart { height:min(58vh, 560px); min-height:340px; }
-  #aoChart, #atrChart { height:110px; }
+  #mainChart { height:min(62vh, 620px); min-height:360px; }
+  #indChart { height:130px; }
+  .wc-now { position:absolute; right:88px; bottom:34px; z-index:4; display:none; background:#16202c; color:var(--accent);
+            border:1px solid #2c3a4a; border-radius:6px; padding:3px 9px; font:12px ui-monospace, Menlo, Consolas, monospace; cursor:pointer; }
+  .wc-now:hover { border-color:var(--accent); }
+  .wc-legend, .wc-ind-legend { position:absolute; left:8px; top:6px; z-index:4; font-size:11px; color:var(--text);
+            background:rgba(18,24,33,.8); padding:1px 6px; border-radius:4px; pointer-events:none; font-variant-numeric:tabular-nums; }
   table.walls { width:100%; border-collapse:collapse; margin-top:10px; font-size:12px; }
   table.walls td, table.walls th { padding:3px 6px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
   table.walls th { color:var(--muted); font-weight:normal; }
@@ -65,6 +70,7 @@
   }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+<script src="/static/terminal/wc-charts.js"></script>
 </head>
 <body>
 <header>
@@ -82,10 +88,7 @@
     <div class="dsub" id="dsub"></div>
     <div class="stats" id="dstats"></div>
     <div id="mainChart"></div>
-    <div class="pane-label" id="aoLabel">AWESOME OSCILLATOR (5, 34)</div>
-    <div id="aoChart"></div>
-    <div class="pane-label" id="atrLabel">ATR (14)</div>
-    <div id="atrChart"></div>
+    <div id="indChart"></div>
     <table class="walls" id="wtable"></table>
   </div>
   <nav class="side" id="side"><h2>Markets</h2></nav>
@@ -109,15 +112,6 @@ const fmt = (v, p) => v == null || isNaN(v) ? "—" : Number(v).toLocaleString(u
 const pct = (a, b) => b ? ((a / b - 1) * 100).toFixed(2) + "%" : "";
 const COL = {ceiling: [255, 92, 108], floor: [43, 212, 125], pivot: [138, 150, 168]};
 const rgba = (k, a) => `rgba(${(COL[k] || COL.pivot).join(",")},${a})`;
-const BASE = {
-  layout: {background: {type: "solid", color: "#121821"}, textColor: "#7f8ea3", fontSize: 11,
-           fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"},
-  grid: {vertLines: {color: "#18212c"}, horzLines: {color: "#18212c"}},
-  rightPriceScale: {borderColor: "#1f2a36", minimumWidth: 78},
-  timeScale: {borderColor: "#1f2a36", secondsVisible: false},
-  crosshair: {mode: LightweightCharts.CrosshairMode.Normal},
-};
-
 function nearest(t) {
   const px = t.live; if (px == null) return {};
   const pick = (kind, up) => {
@@ -127,36 +121,15 @@ function nearest(t) {
   return {above: pick("ceiling", true), below: pick("floor", false)};
 }
 
-// ── indicators ────────────────────────────────────────────────────────────────
-function sma(xs, n) { const out = []; let s = 0; xs.forEach((x, i) => { s += x; if (i >= n) s -= xs[i - n]; out.push(i >= n - 1 ? s / n : null); }); return out; }
-function awesome(bars) {
-  const med = bars.map(b => (b.h + b.l) / 2), f = sma(med, 5), s = sma(med, 34);
-  const ao = med.map((_, i) => f[i] != null && s[i] != null ? f[i] - s[i] : null);
-  return bars.map((b, i) => ao[i] == null ? null : {time: b.t, value: ao[i],
-    color: i > 0 && ao[i - 1] != null && ao[i] < ao[i - 1] ? "#ff5c6c" : "#2bd47d"}).filter(Boolean);
-}
-function atr(bars, n = 14) {                      // Wilder's RMA, like TradingView's default ATR
-  const out = []; let a = null;
-  bars.forEach((b, i) => {
-    const tr = i ? Math.max(b.h - b.l, Math.abs(b.h - bars[i - 1].c), Math.abs(b.l - bars[i - 1].c)) : b.h - b.l;
-    if (i < n) { a = (a ?? 0) + tr / n; if (i === n - 1) out.push({time: b.t, value: a}); }
-    else { a = (a * (n - 1) + tr) / n; out.push({time: b.t, value: a}); }
-  });
-  return out;
-}
-
-// ── desk: big chart + AO + ATR, time-synced ───────────────────────────────────
+// ── desk: big chart + one AO/ATR pane, time-synced (WC kit) ───────────────────────────────────
 function destroyDesk() { if (desk) { desk.charts.forEach(c => c.remove()); desk = null; } }
 
 function drawDesk(t) {
   destroyDesk();
   const px = t.live, prec = dec(px);
-  const main = LightweightCharts.createChart(document.getElementById("mainChart"), {...BASE, autoSize: true,
-    timeScale: {...BASE.timeScale, timeVisible: tf !== "1day", visible: false}});
-  const ao = LightweightCharts.createChart(document.getElementById("aoChart"), {...BASE, autoSize: true,
-    timeScale: {...BASE.timeScale, visible: false}, handleScroll: false, handleScale: false});
-  const at = LightweightCharts.createChart(document.getElementById("atrChart"), {...BASE, autoSize: true,
-    timeScale: {...BASE.timeScale, timeVisible: tf !== "1day"}, handleScroll: false, handleScale: false});
+  const mainEl = document.getElementById("mainChart"), indEl = document.getElementById("indChart");
+  mainEl.innerHTML = ""; indEl.innerHTML = "";
+  const main = LightweightCharts.createChart(mainEl, WC.base({timeScale: {timeVisible: tf !== "1day", visible: false}}));
   const {above, below} = nearest(t);
   const keep = [above, below].filter(Boolean).map(w => w.price);
   const candles = main.addCandlestickSeries({
@@ -167,39 +140,20 @@ function drawDesk(t) {
   });
   const bars = t.bars.map(b => ({time: b.t, open: b.o, high: b.h, low: b.l, close: b.c}));
   candles.setData(bars);
-  // walls as zones: a wide translucent band + a thin labelled centre line
-  for (const w of t.walls) {
+  for (const w of t.walls) {                     // walls as zones: translucent band + labelled centre line
     const near = w === above || w === below;
     candles.createPriceLine({price: w.price, color: rgba(w.kind, near ? .28 : .16), lineWidth: 4,
                              lineStyle: LightweightCharts.LineStyle.Solid, axisLabelVisible: false, title: ""});
     candles.createPriceLine({price: w.price, color: rgba(w.kind, .95), lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Solid,
                              axisLabelVisible: true, title: w.label.length > 22 ? w.label.slice(0, 22) + "…" : w.label});
   }
-  const aoData = awesome(t.bars), atrData = atr(t.bars);
-  const aoS = ao.addHistogramSeries({priceFormat: {type: "price", precision: prec, minMove: Math.pow(10, -prec)}, priceLineVisible: false});
-  aoS.setData(aoData);
-  const atS = at.addLineSeries({color: "#4cc3ff", lineWidth: 2, priceLineVisible: false,
-                                priceFormat: {type: "price", precision: prec, minMove: Math.pow(10, -prec)}});
-  atS.setData(atrData);
-  // keep the three panes on one time axis; crosshair follows across them
-  const charts = [main, ao, at], series = [candles, aoS, atS];
-  let syncing = false;
-  charts.forEach(c => c.timeScale().subscribeVisibleLogicalRangeChange(r => {
-    if (syncing || !r) return; syncing = true;
-    charts.forEach(o => o !== c && o.timeScale().setVisibleLogicalRange(r)); syncing = false;
-  }));
-  const valAt = (data, time) => { const d = data.find(x => x.time === time); return d ? (d.value ?? d.close) : undefined; };
-  const datas = [bars, aoData, atrData];
-  charts.forEach((c, i) => c.subscribeCrosshairMove(p => {
-    charts.forEach((o, j) => {
-      if (o === c) return;
-      if (!p.time) { o.clearCrosshairPosition(); return; }
-      const v = valAt(datas[j], p.time);
-      if (v !== undefined) o.setCrosshairPosition(v, p.time, series[j]);
-    });
-  }));
+  const ind = WC.indicators(indEl, t.bars, prec, tf);
+  WC.sync([main, ind.chart], [candles, ind.series[0]], [bars, ind.datas[0]]);
+  WC.legend(mainEl, main, candles, bars, prec);
+  WC.nowButton(mainEl, main, bars.length);
   main.timeScale().fitContent();
-  desk = {charts};
+  desk = {charts: [main, ind.chart]};
+  const aoData = ind.datas[0], atrData = ind.datas[1];
 
   // header + stats + wall table
   const first = t.bars[0], chg = first ? pct(px, t.bars[Math.max(0, t.bars.length - (tf === "1h" ? 24 : tf === "4h" ? 6 : 2))].c) : "";
@@ -256,19 +210,19 @@ function renderGrid(d) {
   const grid = document.getElementById("grid");
   grid.innerHTML = d.tiles.map((t, i) => {
     const {above, below} = nearest(t);
-    return `<section data-sym="${esc(t.symbol)}"><div class="gtop"><b>${esc(t.symbol)}</b><span>${fmt(t.live)}</span></div>
+    return `<section data-sym="${esc(t.symbol)}"><div class="gtop"><b>${esc(t.symbol)} <span class="muted" style="font-weight:normal;font-size:11px">open ▸</span></b><span>${fmt(t.live)}</span></div>
       <div class="meta" style="font-size:11px">▲ ${above ? fmt(above.price, t.live) + " (" + pct(above.price, t.live) + ")" : "—"} · ▼ ${below ? fmt(below.price, t.live) + " (" + pct(below.price, t.live) + ")" : "—"}</div>
       <div class="gchart" id="g${i}"></div></section>`;
   }).join("");
   d.tiles.forEach((t, i) => {
     if (!t.bars.length) return;
-    const c = LightweightCharts.createChart(document.getElementById("g" + i), {...BASE, autoSize: true, handleScroll: false, handleScale: false,
-      timeScale: {...BASE.timeScale, timeVisible: tf !== "1day"}});
+    const el = document.getElementById("g" + i);
+    const c = LightweightCharts.createChart(el, WC.base({timeScale: {timeVisible: tf !== "1day"}}));
     const s = c.addCandlestickSeries({upColor: "#2bd47d", downColor: "#ff5c6c", borderVisible: false, wickUpColor: "#2bd47d", wickDownColor: "#ff5c6c",
       priceFormat: {type: "price", precision: dec(t.live), minMove: Math.pow(10, -dec(t.live))}});
     s.setData(t.bars.map(b => ({time: b.t, open: b.o, high: b.h, low: b.l, close: b.c})));
     t.walls.forEach(w => s.createPriceLine({price: w.price, color: rgba(w.kind, .8), lineWidth: 1, lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: false, title: ""}));
-    c.timeScale().fitContent(); gridCharts.push(c);
+    c.timeScale().fitContent(); WC.nowButton(el, c, t.bars.length); gridCharts.push(c);
   });
 }
 
@@ -297,7 +251,10 @@ async function load() {
   }
 }
 document.getElementById("side").addEventListener("click", e => { const b = e.target.closest(".row"); if (b) openDetail(b.dataset.sym); });
-document.getElementById("grid").addEventListener("click", e => { const s = e.target.closest("section"); if (s) openDetail(s.dataset.sym); });
+document.getElementById("grid").addEventListener("click", e => {
+  if (e.target.closest(".gchart")) return;                 // the chart itself zooms / scrolls
+  const s = e.target.closest("section"); if (s) openDetail(s.dataset.sym);
+});
 document.getElementById("tfs").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; tf = b.dataset.tf; store.set("wc_walls_tf", tf); load(); });
 document.getElementById("views").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.view); });
 setView(view);
