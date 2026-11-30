@@ -37,7 +37,7 @@ def test_evaluate_marks_scenarios_and_event():
                         today=dt.date(2026, 12, 8))
     st = {s["key"]: s["state"] for s in r["scenarios"]}
     assert st == {"opt2": "confirmed", "opt1": "invalidated", "cycle": "watch"}
-    assert next(s for s in r["scenarios"] if s["key"] == "opt2")["next_target"] == 3243.5
+    assert next(s for s in r["scenarios"] if s["key"] == "opt2")["next_target"] == 3430.26
     assert "FOMC in 1 day" in r["event"]
     t = thesis.text(r)
     assert "Best bias now: *SELL*" in t and "council GO" in t
@@ -94,3 +94,20 @@ def test_dxy_thesis_reads_the_current_leg_and_macro_zone():
     assert r["macro"]["zones"][0]["pct_away"] == 1.2 and not r["macro"]["zones"][0]["inside"]
     assert "105.21–107.52" in thesis.text(r) and "Checks:" in thesis.text(r)
     assert thesis.leg(dxy, [], 110.5)["leg"] == "opt1_confirmed"            # no peak: thesis wrong
+
+
+def test_w1_gate_reads_last_completed_week_and_confirms_wave5_buys():
+    th = thesis.load()["XAUUSD"]
+    bars = [{"d": "2026-11-20", "high": 3700, "low": 3600, "close": 3620},     # wk 47 close below 3,650
+            {"d": "2026-11-27", "high": 3670, "low": 3600, "close": 3653.9},   # wk 48 close above
+            {"d": "2026-12-01", "high": 3690, "low": 3640, "close": 3600}]     # current week: ignored
+    r = thesis.evaluate("XAUUSD", th, bars[-1:], 3600, today=dt.date(2026, 12, 1), gate_bars=bars)
+    w1 = next(g for g in r["gates"] if g["tf"] == "W1")
+    assert w1["bias"] == "BUY" and w1["close"] == 3653.9 and w1["close_date"] == "2026-11-27"
+    assert next(s for s in r["scenarios"] if s["key"] == "opt1")["gate_ok"] is True
+    mn = next(g for g in r["gates"] if g["tf"] == "MN")
+    assert mn["bias"] == "SELL" and r["best"]["votes"]["gates"] == 0      # W1 buys, monthly still below 4,331
+    assert "🚦 W1 W1 OB 3,650" in thesis.text(r)
+    bars[1]["close"] = 3640.0                                                 # closed below → SELL side
+    r2 = thesis.evaluate("XAUUSD", th, bars[-1:], 3600, today=dt.date(2026, 12, 1), gate_bars=bars)
+    assert next(s for s in r2["scenarios"] if s["key"] == "opt1")["gate_ok"] is False

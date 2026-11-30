@@ -76,8 +76,35 @@ def leg(th: Dict, bars: List[Dict], price: float) -> Dict:
                     f"then the sell zone"}
 
 
-def combine(lg: Dict, edge: Optional[Dict], spot: Optional[Dict]) -> Dict:
-    """Thesis short-term leg (weight 2) + EdgeFinder (|score| ≥ 3) + Spotter (|tilt| ≥ 0.34)."""
+def gate_state(g: Dict, bars: List[Dict], today: dt.date) -> Dict:
+    """Owner's close-gate (e.g. W1 OB 3,650: weekly close above = BUY side, below = SELL side).
+    Reads the last COMPLETED week (tf W1) or month (tf MN) from daily bars {d, close}."""
+    tf = str(g.get("tf", "W1")).upper()
+    if tf == "MN":
+        key = lambda d: (d.year, d.month)                                # noqa: E731
+        cur = (today.year, today.month)
+    else:
+        key = lambda d: tuple(d.isocalendar()[:2])                       # noqa: E731
+        cur = tuple(today.isocalendar()[:2])
+    last = None
+    for b in sorted(bars, key=lambda b: b["d"]):
+        d = dt.date.fromisoformat(str(b["d"])[:10])
+        if key(d) < cur:
+            last = (d, float(b["close"]))
+    out = {"level": g["level"], "label": g.get("label", "gate"), "tf": tf, "note": g.get("note")}
+    if not last:
+        return {**out, "side": None, "text": f"{tf} {g.get('label', 'gate')} {_f(g['level'])}: no completed close yet"}
+    side = 1 if last[1] > g["level"] else -1 if last[1] < g["level"] else 0
+    word = {1: str(g.get("above", "BUY")).upper(), -1: str(g.get("below", "SELL")).upper(), 0: "NEUTRAL"}[side]
+    return {**out, "side": side, "bias": word, "close": last[1], "close_date": last[0].isoformat(),
+            "margin": round(last[1] - g["level"], 2),
+            "text": f"{tf} {g.get('label', 'gate')} {_f(g['level'])}: last {tf} close {_f(last[1])} "
+                    f"({last[0]:%d %b}, {last[1] - g['level']:+,.2f}) → {word} side"}
+
+
+def combine(lg: Dict, edge: Optional[Dict], spot: Optional[Dict], gates: Optional[List[Dict]] = None) -> Dict:
+    """Thesis short-term leg (weight 2) + EdgeFinder (|score| ≥ 3) + Spotter (|tilt| ≥ 0.34)
+    + the owner's close-gates (1 each)."""
     parts = [("thesis", 2 * lg["short"])]
     if edge and edge.get("score") is not None and abs(int(edge["score"])) >= 3:
         parts.append(("edgefinder", 1 if int(edge["score"]) > 0 else -1))
@@ -87,6 +114,8 @@ def combine(lg: Dict, edge: Optional[Dict], spot: Optional[Dict]) -> Dict:
         parts.append(("spotter", 1 if spot["tilt"] > 0 else -1))
     else:
         parts.append(("spotter", 0))
+    if gates:
+        parts.append(("gates", sum(1 if g.get("bias") == "BUY" else -1 if g.get("bias") == "SELL" else 0 for g in gates)))
     total = sum(v for _, v in parts)
     agree = sum(1 for _, v in parts if v and (v > 0) == (total > 0)) if total else 0
     against = sum(1 for _, v in parts if v and total and (v > 0) != (total > 0))
@@ -111,10 +140,12 @@ def event_note(th: Dict, today: dt.date) -> Optional[str]:
 
 
 def evaluate(symbol: str, th: Dict, bars: List[Dict], price: float, edge: Optional[Dict] = None,
-             spot: Optional[Dict] = None, today: Optional[dt.date] = None) -> Dict:
+             spot: Optional[Dict] = None, today: Optional[dt.date] = None,
+             gate_bars: Optional[List[Dict]] = None) -> Dict:
     today = today or dt.date.today()
     lg = leg(th, bars, price)
-    best = combine(lg, edge, spot)
+    gates = [gate_state(g, gate_bars if gate_bars is not None else bars, today) for g in th.get("gates") or []]
+    best = combine(lg, edge, spot, [g for g in gates if g.get("side") is not None])
     scen = []
     for s in th.get("scenarios") or []:
         state = "live"
@@ -125,10 +156,15 @@ def evaluate(symbol: str, th: Dict, bars: List[Dict], price: float, edge: Option
         elif lg["leg"] in ("final_leg", "early_break"):
             state = "confirmed" if s["side"] == "SELL" else "invalidated"
         nxt = next((t for t in s.get("targets") or [] if (t > price if s["side"] == "BUY" else t < price)), None)
-        scen.append({**s, "state": state, "next_target": nxt})
+        need = [g for g in gates if g["level"] in (s.get("needs_gate") or [])]
+        conf = None
+        if need:                                  # e.g. Elliott wave-5 buys need the W1 close above 3,650
+            conf = all(g.get("bias") == s["side"] for g in need)
+        scen.append({**s, "state": state, "next_target": nxt, "gate_ok": conf})
     return {"symbol": symbol, "price": price, "title": th.get("title"), "count": th.get("count"),
             "since": th.get("since"), "leg": lg, "medium_bias": _side_word(lg["medium"]),
-            "best": best, "scenarios": scen, "event": event_note(th, today), "macro": macro(th, price)}
+            "best": best, "scenarios": scen, "event": event_note(th, today), "macro": macro(th, price),
+            "gates": gates}
 
 
 def macro(th: Dict, price: float) -> Optional[Dict]:
@@ -147,12 +183,16 @@ def text(r: Dict) -> str:
              r.get("title") or "",
              f"Leg: {lg['text']}",
              f"Best bias now: *{b['bias']}* ({b['conviction']}) · thesis {b['votes']['thesis']:+d} · "
-             f"EdgeFinder {b['votes']['edgefinder']:+d} · Spotter {b['votes']['spotter']:+d}",
+             f"EdgeFinder {b['votes']['edgefinder']:+d} · Spotter {b['votes']['spotter']:+d}"
+             + (f" · gates {b['votes']['gates']:+d}" if "gates" in b["votes"] else ""),
              f"Medium term: {r['medium_bias']}"]
     for s in r["scenarios"]:
         icon = {"confirmed": "✅", "invalidated": "❌"}.get(s["state"], "•")
         nt = f" · next {_f(s['next_target'])}" if s.get("next_target") else ""
-        lines.append(f"{icon} {s['name']} ({s['state']}{nt})")
+        gk = "" if s.get("gate_ok") is None else (" · gate ✅" if s["gate_ok"] else " · gate ❌ not confirmed")
+        lines.append(f"{icon} {s['name']} ({s['state']}{nt}{gk})")
+    for g in r.get("gates") or []:
+        lines.append("🚦 " + g["text"] + (f" — {g['note']}" if g.get("note") else ""))
     if r.get("event"):
         lines.append(r["event"])
     m = r.get("macro")
@@ -189,4 +229,4 @@ async def run(symbol: str) -> Dict:
         spot = await signal_lab.spotter(sym)
     except Exception:
         pass
-    return {"ok": True, **evaluate(sym, th, after, price, edge, spot)}
+    return {"ok": True, **evaluate(sym, th, after, price, edge, spot, gate_bars=bars)}

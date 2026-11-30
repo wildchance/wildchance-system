@@ -21,22 +21,28 @@
         "name": "Option 2 — bounce fails at 4084-4200, final leg to the channel bottom",
         "targets": [
           3487,
+          3430.26,
+          3322.34,
+          3286.04,
           3243.5,
-          3121.7,
-          2900,
-          2700.5,
-          2632.7
+          3142.5,
+          3062.36
         ]
       },
       {
         "key": "opt1",
         "side": "BUY",
         "weight": 0.4,
-        "name": "Option 1 — Z ended at ~3,490, wave 5 up to new highs",
+        "name": "Option 1 — Z ended at the 0.5 of 2022→ATH (3,607) / 3,430 sweep, wave 5 up (needs W1 close > 3,650)",
         "targets": [
-          4340,
-          4700,
-          5600
+          3696.94,
+          3882.2,
+          4083.42,
+          4175.62,
+          4331.27
+        ],
+        "needs_gate": [
+          3650.0
         ]
       },
       {
@@ -55,7 +61,8 @@
     "sources": [
       "owner W1/MN Bollinger map 28-Nov",
       "Elliott count (Option 1 / Option 2) 28-Nov",
-      "owner macro view + yearly CBDR runner odds 29-Nov (Dec hike → gold −1/−1.5; DXY peak 2027-28; cuts into 2028)"
+      "owner macro view + yearly CBDR runner odds 29-Nov (Dec hike → gold −1/−1.5; DXY peak 2027-28; cuts into 2028)",
+      "owner W1/1M fib + OB map 30-Nov (W1 OB 3,650 gate, 1M=3M OB 4,331.27, 2022→ATH 0.5 = 3,606.63)"
     ],
     "macro": {
       "since": "2026-11-29",
@@ -91,7 +98,25 @@
         "Q1 2027 breadcrumbs: an early-Q1 low that holds near the zones",
         "Fed turns to cuts (calendar) → gold cycle long, with the policy shift"
       ]
-    }
+    },
+    "gates": [
+      {
+        "level": 3650.0,
+        "tf": "W1",
+        "label": "W1 OB",
+        "above": "BUY",
+        "below": "SELL",
+        "note": "owner rule: weekly close above buys, below sells — confirms the Elliott wave-5 buys"
+      },
+      {
+        "level": 4331.27,
+        "tf": "MN",
+        "label": "1M = 3M OB",
+        "above": "BUY",
+        "below": "SELL",
+        "note": "monthly close above = macro buy side again"
+      }
+    ]
   },
   "BTCUSD": {
     "since": "2026-11-22",
