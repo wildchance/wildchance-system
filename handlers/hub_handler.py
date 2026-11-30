@@ -1215,6 +1215,16 @@ async def _zones_text(args):
     return "\n".join(lines)
 
 
+async def _radar_text(args):
+    """/radar — every market: fresh / tapped / broken levels + the nearest FRESH level each side."""
+    from services import level_radar as lr
+    return lr.text(await lr.summary())
+
+
+HANDLERS["radar"] = _owner_cmd(_radar_text)
+OWNER_COMMANDS += [("radar", "Level radar: fresh vs mitigated dealer walls + yearly zones (owner)")]
+
+
 HANDLERS["zones"] = _owner_cmd(_zones_text)
 OWNER_COMMANDS += [("zones", "Yearly CBDR zone taps (hourly watch): /zones · /zones XAUUSD (owner)")]
 

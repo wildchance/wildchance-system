@@ -1,0 +1,268 @@
+"""Level radar — the terminal's watch officer.
+
+Every market's levels in one list — dealer walls (CME bulletin / vol screens, re-mapped to
+spot) + yearly CBDR zones (clusters, OTE, plan, magnet) — each with a MITIGATION status
+since it first appeared:
+
+  fresh    never traded into since it appeared        → the best first-test opportunities
+  tapped   traded into (n times) but never closed beyond
+  broken   an hourly close beyond its far side (a ceiling closed above / a floor closed below;
+           a zone closed through)
+
+Hourly (cron, after zone_watch): new 1-hour candles (EA bars → free pool; never TwelveData)
+update every status. Alerts (owner Telegram, once per level):
+  • APPROACH — price within APPROACH_ATR × daily ATR of a FRESH level: first test coming
+  • WALLS UPDATED — a new bulletin moved the dealer walls: which are new / gone
+Each alert carries the agency desk's cached AI view; the radar also goes into the desk's
+data packet. Context, not an entry — trades still need a trigger + council GO.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import time
+from typing import Dict, List, Optional
+
+from decouple import config
+
+KEY = "level_radar"
+APPROACH_ATR = float(config("RADAR_APPROACH_ATR", default="0.5"))
+
+
+def wall_kind(label: str) -> str:
+    lb = label.lower()
+    if "ceiling" in lb or "hedge wall" in lb:
+        return "ceiling"
+    if "floor" in lb or "shelf" in lb:
+        return "floor"
+    return "pivot"
+
+
+def merge(symbol: str, walls: List[Dict], asof: Optional[str], zones: List[Dict], tol: float) -> List[Dict]:
+    """One list: walls (identity = key + bulletin date — their spot price drifts with the
+    futures/spot ratio) and yearly zones (identity = zone id)."""
+    out = []
+    for w in walls:
+        if wall_kind(w["label"]) == "pivot" and "pain" not in w["label"].lower():
+            continue                                       # closest strike / gamma gate: not a wall
+        out.append({"id": f"{symbol}:wall:{w.get('key') or w['label']}:{asof}", "source": "dealer", "kind": wall_kind(w["label"]),
+                    "label": w["label"], "low": w["price"] - tol, "high": w["price"] + tol, "price": w["price"]})
+    for z in zones:
+        out.append({"id": z["id"], "source": "yearly", "kind": z["kind"], "label": z["label"],
+                    "low": z["low"], "high": z["high"], "price": (z["low"] + z["high"]) / 2})
+    return out
+
+
+def update(levels: List[Dict], bars: List[Dict], state: Dict, now: float) -> List[Dict]:
+    """Pure. bars: new completed 1h candles {t, high, low, close} oldest first. ``state``
+    {id: {status, taps, first_seen, last_tap}} is updated in place; returns the levels with status."""
+    out = []
+    for lv in levels:
+        st = state.setdefault(lv["id"], {"status": "fresh", "taps": 0, "first_seen": now, "last_tap": None, "inside": False})
+        for b in bars:
+            inside = b["low"] <= lv["high"] and b["high"] >= lv["low"]
+            if inside and not st.get("inside"):
+                st["taps"] += 1
+                st["last_tap"] = b["t"]
+                if st["status"] == "fresh":
+                    st["status"] = "tapped"
+            st["inside"] = inside
+            broke = (lv["kind"] == "ceiling" and b["close"] > lv["high"]) or \
+                    (lv["kind"] == "floor" and b["close"] < lv["low"])
+            if broke:
+                st["status"] = "broken"
+        out.append({**lv, **{k: st[k] for k in ("status", "taps", "last_tap", "first_seen")}})
+    return out
+
+
+def approaching(levels: List[Dict], price: float, atr: Optional[float], state: Dict) -> List[Dict]:
+    """Fresh levels within APPROACH_ATR × ATR of price, alerted once each."""
+    if not atr or not price:
+        return []
+    hits = []
+    for lv in levels:
+        if lv["status"] != "fresh":
+            continue
+        dist = lv["low"] - price if lv["low"] > price else price - lv["high"] if lv["high"] < price else 0.0
+        if dist <= APPROACH_ATR * atr and not state[lv["id"]].get("approach_alerted"):
+            state[lv["id"]]["approach_alerted"] = True
+            hits.append({**lv, "dist_atr": round(dist / atr, 2)})
+    return hits
+
+
+def wall_diff(prev: List[Dict], cur: List[Dict]) -> Dict[str, List[str]]:
+    """Walls by key: new / gone / moved (> 0.2 %) between two bulletins."""
+    p = {w.get("key") or w["label"]: w for w in prev}
+    c = {w.get("key") or w["label"]: w for w in cur}
+    new = [f"{c[k]['label']} {c[k]['price']:g}" for k in c if k not in p]
+    gone = [f"{p[k]['label']} {p[k]['price']:g}" for k in p if k not in c]
+    moved = [f"{c[k]['label']} {p[k]['price']:g} → {c[k]['price']:g}" for k in c
+             if k in p and p[k]["price"] and abs(c[k]["price"] / p[k]["price"] - 1) > 0.002]
+    return {"new": new, "gone": gone, "moved": moved}
+
+
+def nearest_fresh(levels: List[Dict], price: float) -> Dict[str, Optional[Dict]]:
+    fresh = [lv for lv in levels if lv["status"] == "fresh"]
+    above = min((lv for lv in fresh if lv["low"] > price), key=lambda lv: lv["low"], default=None)
+    below = max((lv for lv in fresh if lv["high"] < price), key=lambda lv: lv["high"], default=None)
+    return {"above": above, "below": below}
+
+
+async def _bars_since(symbol: str, since_t: Optional[str]) -> List[Dict]:
+    from services import broker_feed
+    from services.price_pool import alt_values
+    d = None
+    try:
+        d = await broker_feed.td_values(symbol, "1h", 48)
+    except Exception:
+        d = None
+    if not d or not d.get("values"):
+        try:
+            d = await alt_values(symbol, "1h", 48)
+        except Exception:
+            d = None
+    out = []
+    for v in sorted((d or {}).get("values") or [], key=lambda x: str(x["datetime"])):
+        t = str(v["datetime"])[:19]
+        if since_t and t <= since_t:
+            continue
+        try:
+            out.append({"t": t, "high": float(v["high"]), "low": float(v["low"]), "close": float(v["close"])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    if out:                                                 # drop the forming hour (keep completed bars)
+        last = dt.datetime.fromisoformat(out[-1]["t"]).replace(tzinfo=dt.timezone.utc)
+        if last + dt.timedelta(hours=1) > dt.datetime.now(dt.timezone.utc):
+            out = out[:-1]
+    return out
+
+
+def _daily_atr(daily: List, n: int = 14) -> Optional[float]:
+    if len(daily) < n + 1:
+        return None
+    trs = [max(h - lo, abs(h - daily[i - 1][4]), abs(lo - daily[i - 1][4])) for i, (_, o, h, lo, c) in enumerate(daily) if i]
+    return sum(trs[-n:]) / n
+
+
+async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
+    from services import yearly_cbdr as yc, zone_watch
+    from services.options_levels import run as opt_run
+    sst = state.setdefault("_sym", {}).setdefault(symbol, {})
+    bars = await _bars_since(symbol, sst.get("last_t"))
+    live = bars[-1]["close"] if bars else sst.get("price")
+    o = {}
+    try:
+        o = await opt_run(symbol, live) or {}
+    except Exception:
+        o = {}
+    walls = [{"label": x["label"], "price": x["price"], "key": x.get("key")} for x in o.get("levels", [])] if o.get("ok") else []
+    r, daily = {}, []
+    try:
+        r = await yc.run(symbol)
+        daily = yc.cached_daily(symbol)
+    except Exception:
+        pass
+    tol = yc.tolerance(symbol, live) if live else 0.0
+    levels = merge(symbol, walls, o.get("asof"), zone_watch.zones(r) if r.get("ok") else [], tol / 3)
+    now = time.time()
+    lv = update(levels, bars, state, now)
+    atr = _daily_atr(daily)
+    events: List[str] = []
+    warm = not sst.get("last_t")                            # first scan of this market: learn, don't alert
+    near = approaching(lv, live, atr, state)
+    for h in ([] if warm else near):
+        events.append(f"➡️ approaching FRESH {h['source']} {h['kind']}: {h['label']} {h['price']:g} "
+                      f"({h['dist_atr']} ATR away) — first test")
+    prev_asof, prev_walls = sst.get("asof"), sst.get("walls") or []
+    if walls and o.get("asof") and prev_asof and o["asof"] != prev_asof:
+        d = wall_diff(prev_walls, walls)
+        parts = [f"{k}: " + "; ".join(v[:4]) for k, v in d.items() if v]
+        if parts:
+            events.append(f"🧱 dealer walls updated ({prev_asof} → {o['asof']}) — " + " · ".join(parts))
+    if walls:
+        sst.update(asof=o.get("asof"), walls=walls)
+    if bars:
+        sst.update(last_t=bars[-1]["t"], price=live)
+    known = {x["id"] for x in lv}                           # forget levels that no longer exist
+    for k in [k for k in state if k != "_sym" and k.startswith(f"{symbol}:") and k not in known]:
+        state.pop(k, None)
+    if events and notify:
+        await _send(symbol, live, events)
+    nf = nearest_fresh(lv, live) if live else {}
+    return {"symbol": symbol, "price": live, "atr": atr, "levels": lv, "events": events,
+            "fresh_above": nf.get("above"), "fresh_below": nf.get("below")}
+
+
+async def _send(symbol: str, price: Optional[float], events: List[str]) -> None:
+    from services.owner_notify import send
+    desk = None
+    try:
+        from services import agency_desk
+        desk = await agency_desk.cached(symbol)
+    except Exception:
+        pass
+    lines = [f"📡 *Level radar — {symbol}*" + (f" · {price:g}" if price else "")] + events
+    if desk and desk.get("consensus"):
+        c = desk["consensus"]
+        lines.append(f"🧑‍💼 AI desk: {c.get('bias')} ({c.get('buys', 0)} buy / {c.get('sells', 0)} sell)")
+    lines.append("Context, not an entry — trigger + council GO still required. /terminal/walls · /terminal/yearly")
+    await send("\n".join(lines))
+
+
+def symbols() -> List[str]:
+    from routes.terminal import OPTION_SYMS
+    from routes.yearly import DEFAULT
+    out = list(OPTION_SYMS)
+    for s in DEFAULT.split(","):
+        if s.strip() not in out:
+            out.append(s.strip())
+    return out
+
+
+async def run(notify: bool = True, only: Optional[List[str]] = None) -> Dict:
+    from services import data_store
+    state, _ = await data_store.get(KEY)
+    state = dict(state or {})
+    res = {}
+    for s in only or symbols():
+        try:
+            r = await scan(s, state, notify)
+            res[s] = {"price": r["price"], "events": r["events"],
+                      "fresh": sum(1 for x in r["levels"] if x["status"] == "fresh"),
+                      "tapped": sum(1 for x in r["levels"] if x["status"] == "tapped"),
+                      "broken": sum(1 for x in r["levels"] if x["status"] == "broken"),
+                      "fresh_above": r["fresh_above"] and {k: r["fresh_above"][k] for k in ("label", "price", "kind", "source")},
+                      "fresh_below": r["fresh_below"] and {k: r["fresh_below"][k] for k in ("label", "price", "kind", "source")}}
+        except Exception as e:
+            res[s] = {"error": type(e).__name__}
+    await data_store.put(KEY, state)
+    await data_store.put(KEY + "_summary", {"t": dt.datetime.now(dt.timezone.utc).isoformat(), "markets": res})
+    return {"markets": res}
+
+
+async def summary() -> Dict:
+    from services import data_store
+    v, _ = await data_store.get(KEY + "_summary")
+    return dict(v or {})
+
+
+async def status_of(symbol: str) -> Dict[str, Dict]:
+    """{level id → status} for the terminal tables (no scan)."""
+    from services import data_store
+    st, _ = await data_store.get(KEY)
+    return {k: v for k, v in (st or {}).items() if k != "_sym" and k.startswith(f"{symbol}:")}
+
+
+def text(summ: Dict) -> str:
+    m = summ.get("markets") or {}
+    if not m:
+        return "📡 Level radar: no scan yet (runs hourly)."
+    lines = [f"📡 Level radar · {str(summ.get('t', ''))[:16]} UTC — fresh / tapped / broken · nearest FRESH level"]
+    for s, r in m.items():
+        if r.get("error") or r.get("price") is None:
+            continue
+        a, b = r.get("fresh_above"), r.get("fresh_below")
+        lines.append(f"• {s} {r['price']:g}: {r['fresh']}/{r['tapped']}/{r['broken']} · "
+                     + (f"▲ {a['kind']} {a['price']:g}" if a else "▲ —") + " · "
+                     + (f"▼ {b['kind']} {b['price']:g}" if b else "▼ —"))
+    return "\n".join(lines)
