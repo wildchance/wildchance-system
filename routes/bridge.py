@@ -92,9 +92,15 @@ async def is_owner_key(token: Optional[str]) -> bool:
     return token in _owner_keys["keys"]
 
 
+REJECTED: Dict = {"n": 0, "last": None, "missing": 0}     # EA pushes turned away (no / wrong sync key)
+
+
 async def _auth(token: Optional[str]):
     """Owner-only routes (bars, account, deals, calendar, copy, export)."""
     if not await is_owner_key(token):
+        REJECTED["n"] += 1
+        REJECTED["missing"] += int(not token)
+        REJECTED["last"] = dt.datetime.now(dt.timezone.utc).isoformat()
         raise HTTPException(403, "bad bridge token")
 
 
