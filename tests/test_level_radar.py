@@ -106,3 +106,15 @@ def test_non_yearly_market_never_fetches_yearly_history(monkeypatch):
     finally:
         loop.close()
     assert r["atr"] and r["atr"] > 0                           # ATR from the hourly candles instead
+
+
+def test_owner_key_levels_break_from_the_side_first_seen():
+    keys = [{"label": "Sep 2025 60-day high", "price": 3641.06}, {"label": "40-day high", "price": 3430.26}]
+    lv = lr.merge("XAU/USD", [], None, [], 2.0, keys)
+    assert [x["source"] for x in lv] == ["owner", "owner"] and lv[0]["kind"] == "level"
+    st = {}
+    out = lr.update(lv, [{"t": "1", "high": 3600, "low": 3560, "close": 3580}], st, 0)       # both below/above set
+    assert st["XAU/USD:key:3641.06"]["side"] == "ceiling" and st["XAU/USD:key:3430.26"]["side"] == "floor"
+    out = lr.update(lv, [{"t": "2", "high": 3660, "low": 3600, "close": 3655}], st, 0)       # closes above 3641
+    assert next(x for x in out if x["price"] == 3641.06)["status"] == "broken"
+    assert next(x for x in out if x["price"] == 3430.26)["status"] == "fresh"
