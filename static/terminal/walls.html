@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dealer Walls</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121821; --line:#1f2a36; --text:#d7e0ea; --muted:#7f8ea3;
+          --up:#2bd47d; --down:#ff5c6c; --warn:#f5b84b; --accent:#4cc3ff; --pivot:#8a96a8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line);
+           position:sticky; top:0; background:var(--bg); z-index:3; }
+  header h1 { font-size:15px; margin:0; letter-spacing:.08em; color:var(--accent); }
+  header a { color:var(--muted); text-decoration:none; } header a:hover { color:var(--text); }
+  .meta { color:var(--muted); }
+  .tfs button { background:var(--panel); color:var(--muted); border:1px solid var(--line); border-radius:6px;
+                padding:3px 10px; font:inherit; cursor:pointer; }
+  .tfs button.on { color:var(--text); border-color:var(--accent); }
+  .legend span { margin-right:10px; white-space:nowrap; }
+  .legend i { display:inline-block; width:14px; height:0; border-top:2px dashed; vertical-align:middle; margin-right:4px; }
+  main { display:grid; gap:12px; padding:12px 16px 32px; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 10px 10px; min-width:0; }
+  .top { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+  .sym { font-weight:600; letter-spacing:.04em; }
+  .px { font-variant-numeric:tabular-nums; }
+  .sub { color:var(--muted); font-size:11px; margin:2px 0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .chart { height:220px; width:100%; }
+  .near { display:flex; gap:10px; font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; flex-wrap:wrap; }
+  .up { color:var(--up); } .down { color:var(--down); } .muted { color:var(--muted); }
+  .empty { height:220px; display:flex; align-items:center; justify-content:center; color:var(--muted); border:1px dashed var(--line); border-radius:6px; }
+  .err { color:var(--down); padding:16px; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+<header>
+  <h1>DEALER WALLS</h1>
+  <span class="tfs" id="tfs">
+    <button data-tf="1h">H1</button><button data-tf="4h">H4</button><button data-tf="1day">D1</button>
+  </span>
+  <span class="legend meta"><span><i style="border-color:var(--down)"></i>ceiling</span><span><i style="border-color:var(--up)"></i>floor</span><span><i style="border-color:var(--pivot)"></i>pin / pain</span></span>
+  <span class="meta" id="asof">loading…</span>
+  <a href="/terminal">← terminal</a>
+</header>
+<main id="grid"></main>
+<script>
+// Same ops token as /terminal: read once from ?token=…, kept in this browser only.
+let token = new URLSearchParams(location.search).get("token") || "";
+try {
+  if (token) { localStorage.setItem("wc_ops", token); history.replaceState(null, "", location.pathname); }
+  else { token = localStorage.getItem("wc_ops") || ""; }
+} catch (e) {}
+let tf = "1h";
+try { tf = localStorage.getItem("wc_walls_tf") || "1h"; } catch (e) {}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+const dec = p => p >= 1000 ? 1 : p >= 100 ? 2 : p >= 10 ? 3 : 5;
+const fmt = (v, p) => v == null ? "—" : Number(v).toLocaleString(undefined, {minimumFractionDigits: dec(p ?? v), maximumFractionDigits: dec(p ?? v)});
+const COLORS = {ceiling: "#ff5c6c", floor: "#2bd47d", pivot: "#8a96a8"};
+let charts = [];
+
+function nearest(t) {
+  const px = t.live; if (px == null) return {};
+  const pick = (kind, up) => {
+    const side = t.walls.filter(w => up ? w.price > px : w.price < px).sort((a, b) => up ? a.price - b.price : b.price - a.price);
+    return side.find(w => w.kind === kind) || side[0];       // nearest real ceiling / floor, else any wall
+  };
+  const above = pick("ceiling", true), below = pick("floor", false);
+  return {above, below};
+}
+
+function drawTile(t, el) {
+  if (!t.bars.length) { el.innerHTML = '<div class="empty">no candles (EA / free pool) for this market</div>'; return; }
+  const chart = LightweightCharts.createChart(el, {
+    autoSize: true,
+    layout: {background: {type: "solid", color: "#121821"}, textColor: "#7f8ea3", fontSize: 10,
+             fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"},
+    grid: {vertLines: {color: "#18212c"}, horzLines: {color: "#18212c"}},
+    rightPriceScale: {borderColor: "#1f2a36"},
+    timeScale: {borderColor: "#1f2a36", timeVisible: tf !== "1day", secondsVisible: false},
+    crosshair: {mode: 0}, handleScroll: false, handleScale: false,
+  });
+  const {above, below} = nearest(t);
+  const keep = [above, below].filter(Boolean).map(w => w.price);    // keep the nearest walls on screen
+  const series = chart.addCandlestickSeries({
+    upColor: "#2bd47d", downColor: "#ff5c6c", borderVisible: false, wickUpColor: "#2bd47d", wickDownColor: "#ff5c6c",
+    priceFormat: {type: "price", precision: dec(t.live), minMove: Math.pow(10, -dec(t.live))},
+    autoscaleInfoProvider: original => {
+      const r = original();
+      if (!r || !keep.length) return r;
+      return {priceRange: {minValue: Math.min(r.priceRange.minValue, ...keep), maxValue: Math.max(r.priceRange.maxValue, ...keep)}};
+    },
+  });
+  series.setData(t.bars.map(b => ({time: b.t, open: b.o, high: b.h, low: b.l, close: b.c})));
+  for (const w of t.walls) {
+    series.createPriceLine({price: w.price, color: COLORS[w.kind] || COLORS.pivot, lineWidth: 1,
+                            lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: w === above || w === below,
+                            title: (w === above || w === below) ? w.kind : ""});
+  }
+  chart.timeScale().fitContent();
+  charts.push(chart);
+}
+
+function render(d) {
+  charts.forEach(c => c.remove()); charts = [];
+  const grid = document.getElementById("grid");
+  grid.innerHTML = d.tiles.map((t, i) => {
+    const {above, below} = nearest(t);
+    const pct = w => w && t.live ? ((w.price / t.live - 1) * 100).toFixed(2) + "%" : "";
+    return `<section>
+      <div class="top"><span class="sym">${esc(t.symbol)}</span><span class="px">${fmt(t.live)}</span></div>
+      <div class="sub">${esc(t.source || "no wall source")}${t.asof ? " · " + esc(t.asof) : ""}${t.pc != null ? " · P/C " + esc(t.pc) : ""}${t.bar_source ? " · bars: " + esc(t.bar_source) : ""}</div>
+      <div class="chart" id="c${i}"></div>
+      <div class="near">
+        <span class="down">▲ ${above ? fmt(above.price, t.live) + " (" + pct(above) + ")" : "no ceiling above"}</span>
+        <span class="up">▼ ${below ? fmt(below.price, t.live) + " (" + pct(below) + ")" : "no floor below"}</span>
+      </div></section>`;
+  }).join("") || '<div class="err">no markets returned candles or walls</div>';
+  d.tiles.forEach((t, i) => drawTile(t, document.getElementById("c" + i)));
+  document.getElementById("asof").textContent = "as of " + d.as_of.replace("T", " ").replace("+00:00", "") + " UTC · " + d.tiles.length + " markets";
+}
+
+async function load() {
+  document.querySelectorAll("#tfs button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf));
+  try {
+    const r = await fetch("/terminal/walls/data?tf=" + encodeURIComponent(tf), {headers: {"X-Ops-Token": token}});
+    if (!r.ok) throw new Error(r.status === 401 ? "open /terminal?token=YOUR_OPS_TOKEN once — it is then remembered in this browser" : "HTTP " + r.status);
+    render(await r.json());
+  } catch (e) {
+    document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+    document.getElementById("asof").textContent = "";
+  }
+}
+document.getElementById("tfs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  tf = b.dataset.tf; try { localStorage.setItem("wc_walls_tf", tf); } catch (err) {}
+  load();
+});
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>

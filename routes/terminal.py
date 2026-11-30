@@ -2,6 +2,8 @@
 
   GET /terminal?token=…        the page (dark, auto-refresh 60 s, phone friendly)
   GET /terminal/data?token=…   one JSON with every tile (cached reads — no paid calls)
+  GET /terminal/walls          dealer walls on candlesticks — one small chart per market
+  GET /terminal/walls/data     candles (EA broker bars → free pool, never TwelveData) + walls
 """
 
 import asyncio
@@ -16,6 +18,9 @@ WATCH = ["EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "USD/CAD", "AUD/USD", "XAU/
 OPTION_SYMS = ["XAU/USD", "EUR/USD", "GBP/USD", "USD/JPY", "USD/CHF", "USD/CAD", "AUD/USD", "NZD/USD",
                "NAS100", "SPX500", "US30", "GBP/JPY", "EUR/JPY", "EUR/GBP", "EUR/AUD", "EUR/CHF"]
 _PAGE = os.path.join(os.path.dirname(__file__), "..", "static", "terminal", "index.html")
+_WALLS_PAGE = os.path.join(os.path.dirname(__file__), "..", "static", "terminal", "walls.html")
+WALL_TFS = {"1h": 120, "4h": 120, "1day": 90}
+_walls_cache: dict = {}
 
 
 async def _safe(coro, default=None):
@@ -29,6 +34,65 @@ async def _safe(coro, default=None):
 async def page():
     with open(_PAGE, encoding="utf-8") as f:
         return HTMLResponse(f.read())
+
+
+@router.get("/walls", response_class=HTMLResponse)
+async def walls_page():
+    with open(_WALLS_PAGE, encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+def _bars_from(payload) -> list:
+    """TwelveData-shaped payload → [{t (unix), o, h, l, c}] oldest first."""
+    out = []
+    for v in (payload or {}).get("values") or []:
+        try:
+            t = dt.datetime.fromisoformat(str(v["datetime"])[:19])
+            t = t.replace(tzinfo=dt.timezone.utc) if t.tzinfo is None else t
+            out.append({"t": int(t.timestamp()), "o": float(v["open"]), "h": float(v["high"]),
+                        "l": float(v["low"]), "c": float(v["close"])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return sorted({b["t"]: b for b in out}.values(), key=lambda b: b["t"])
+
+
+def wall_kind(label: str) -> str:
+    lb = label.lower()
+    return "ceiling" if ("ceiling" in lb or "hedge wall" in lb) else "floor" if ("floor" in lb or "shelf" in lb) else "pivot"
+
+
+async def _wall_tile(symbol: str, tf: str) -> dict:
+    from services import broker_feed
+    from services.price_pool import alt_values
+    from services.options_levels import run as opt_run
+    n = WALL_TFS[tf]
+    src, bars = "broker", _bars_from(await _safe(broker_feed.td_values(symbol, tf, n), None))
+    if len(bars) < 20:                                          # EA not pushing this market → free pool
+        src, bars = "pool", _bars_from(await _safe(alt_values(symbol, tf, n), None))
+    live = bars[-1]["c"] if bars else None
+    o = await _safe(opt_run(symbol, live), {}) or {}
+    levels = [{"label": x["label"], "price": x["price"], "kind": wall_kind(x["label"])}
+              for x in o.get("levels", []) if any(w in x["label"] for w in ("ceiling", "hedge wall", "floor", "shelf", "pain"))]
+    return {"symbol": symbol, "bars": bars[-n:], "bar_source": src if bars else None, "live": live,
+            "walls": levels, "source": o.get("underlying"), "asof": o.get("asof"), "pc": o.get("put_call_ratio")}
+
+
+async def walls_data(tf: str = "1h") -> dict:
+    import time
+    tf = tf if tf in WALL_TFS else "1h"
+    hit = _walls_cache.get(tf)
+    if hit and time.time() - hit[0] < 600:                     # 10 min — bars and walls change slowly
+        return hit[1]
+    tiles = await asyncio.gather(*(_wall_tile(s, tf) for s in OPTION_SYMS))
+    out = {"tf": tf, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+           "tiles": [t for t in tiles if t["bars"] or t["walls"]]}
+    _walls_cache[tf] = (time.time(), out)
+    return out
+
+
+@router.get("/walls/data")
+async def walls_json(tf: str = "1h"):
+    return await walls_data(tf)
 
 
 @router.get("/data")
