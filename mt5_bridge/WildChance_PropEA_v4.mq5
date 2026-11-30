@@ -26,7 +26,7 @@
 //|  MetaEditor (F7), run in the Strategy Tester, then a DEMO first.  |
 //+------------------------------------------------------------------+
 #property copyright "WildChance"
-#property version   "4.70"
+#property version   "4.71"
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
@@ -393,6 +393,7 @@ int OnInit()
    g_gvp = "WC4_" + IntegerToString(AccountInfoInteger(ACCOUNT_LOGIN)) + "_";
    ApplyPreset();
    LoadGuardState();
+   RestoreTradeState();                            // re-adopt our open trade after a restart / power cut
    if(InpUseBBConfluence || InpRequireBBStretch)
      {
       hBB1 = iBands(_Symbol, InpBBTF1, InpBBPeriod, 0, 2.0, PRICE_CLOSE);
@@ -728,6 +729,7 @@ void Flatten(string reason)
          trade.OrderDelete(t);
      }
    g_tr.active = false;
+   ClearTradeState();
    ClearPlan();
    g_lastResult = reason;
   }
@@ -1042,6 +1044,7 @@ void ExecuteFilteredSetup(const datetime &time[], const double &high[], const do
    g_tr.maxHoldSeconds = InpUseLunarEngine ? (isBuy?InpNewMoonHoldDays:InpFullMoonHoldDays)*86400 : InpMaxBarsInTrade*PeriodSeconds();
    g_tr.entry=posInfo.PriceOpen(); g_tr.sl=sl; g_tr.risk=MathAbs(g_tr.entry-sl);
    g_tr.tp1=tp1; g_tr.tp2=tp2; g_tr.tp3=tp3; g_tr.initLots=lots; g_tr.h1=false; g_tr.h2=false;
+   SaveTradeState();
    g_newSignalTxt = (isBuy?"LIVE BUY ":"LIVE SELL ")+setup+" "+DoubleToString(lots,2)+" lots"+
                     (InpSizingMode==SIZING_TARGET ? " (target TP"+IntegerToString(InpTargetTP)+")" : " (risk %)");
    if(InpDrawTradePlan) DrawPlan();
@@ -1058,23 +1061,104 @@ bool FindOwnPosition()
   }
 
 //+------------------------------------------------------------------+
+//| TRADE STATE SURVIVES RESTARTS (power cut, crash, VPS migration)    |
+//| The live plan (TP1/TP2 partials, breakeven, time exit) is saved to |
+//| terminal GlobalVariables and flushed to disk on every change; on   |
+//| start-up the EA re-adopts its own open position and keeps managing |
+//| it. No saved state (older trade) -> rebuilt from the position.     |
+//+------------------------------------------------------------------+
+string TrKey(string f) { return g_gvp + "tr_" + _Symbol + "_" + f; }
+
+void SaveTradeState()
+  {
+   if(!g_tr.active) return;
+   GlobalVariableSet(TrKey("ticket"), (double)g_tr.ticket);
+   GlobalVariableSet(TrKey("dir"), g_tr.dir);
+   GlobalVariableSet(TrKey("open"), (double)g_tr.openTime);
+   GlobalVariableSet(TrKey("hold"), g_tr.maxHoldSeconds);
+   GlobalVariableSet(TrKey("entry"), g_tr.entry);
+   GlobalVariableSet(TrKey("sl"), g_tr.sl);
+   GlobalVariableSet(TrKey("risk"), g_tr.risk);
+   GlobalVariableSet(TrKey("tp1"), g_tr.tp1);
+   GlobalVariableSet(TrKey("tp2"), g_tr.tp2);
+   GlobalVariableSet(TrKey("tp3"), g_tr.tp3);
+   GlobalVariableSet(TrKey("lots"), g_tr.initLots);
+   GlobalVariableSet(TrKey("h1"), g_tr.h1 ? 1 : 0);
+   GlobalVariableSet(TrKey("h2"), g_tr.h2 ? 1 : 0);
+   long cid = ChartID();                                     // the one chart that manages it — chart ids exceed a
+   GlobalVariableSet(TrKey("chartHi"), (double)(cid >> 32)); // double's exact range, so store two 32-bit halves
+   GlobalVariableSet(TrKey("chartLo"), (double)(cid & 0xFFFFFFFF));
+   GlobalVariablesFlush();                                   // on disk now, not only at a clean exit
+  }
+
+void ClearTradeState()
+  {
+   GlobalVariablesDeleteAll(g_gvp + "tr_" + _Symbol + "_");
+   GlobalVariablesFlush();
+  }
+
+void RestoreTradeState()
+  {
+   if(g_tr.active || !FindOwnPosition() || !posInfo.SelectByTicket(g_tr.ticket)) return;
+   if(GlobalVariableCheck(TrKey("chartHi")) && GlobalVariableCheck(TrKey("chartLo")))   // another open chart owns it?
+     {
+      long owner = (((long)GlobalVariableGet(TrKey("chartHi"))) << 32) | (long)GlobalVariableGet(TrKey("chartLo"));
+      if(owner != ChartID() && ChartSymbol(owner) != "")
+        { Print("WildChance: ticket ",g_tr.ticket," is managed by chart ",owner," - not adopting twice"); return; }
+     }
+   bool buy = (posInfo.PositionType()==POSITION_TYPE_BUY);
+   g_tr.dir = buy ? 1 : -1;
+   string cm = posInfo.Comment();
+   g_tr.setup = (StringFind(cm,"WC4_")==0) ? StringSubstr(cm,4) : "ADOPTED";
+   if(GlobalVariableCheck(TrKey("ticket")) && (ulong)GlobalVariableGet(TrKey("ticket"))==g_tr.ticket)
+     {
+      g_tr.openTime=(datetime)GlobalVariableGet(TrKey("open")); g_tr.maxHoldSeconds=(int)GlobalVariableGet(TrKey("hold"));
+      g_tr.entry=GlobalVariableGet(TrKey("entry")); g_tr.sl=GlobalVariableGet(TrKey("sl")); g_tr.risk=GlobalVariableGet(TrKey("risk"));
+      g_tr.tp1=GlobalVariableGet(TrKey("tp1")); g_tr.tp2=GlobalVariableGet(TrKey("tp2")); g_tr.tp3=GlobalVariableGet(TrKey("tp3"));
+      g_tr.initLots=GlobalVariableGet(TrKey("lots"));
+      g_tr.h1=GlobalVariableGet(TrKey("h1"))>0; g_tr.h2=GlobalVariableGet(TrKey("h2"))>0;
+      g_tr.active=true;
+      Print("WildChance: restored the live plan for ticket ",g_tr.ticket," (TP1 ",g_tr.h1?"done":"pending",", TP2 ",g_tr.h2?"done":"pending",")");
+     }
+   else                                                      // rebuild from the position itself
+     {
+      g_tr.entry=posInfo.PriceOpen(); g_tr.tp3=posInfo.TakeProfit(); g_tr.sl=posInfo.StopLoss();
+      g_tr.risk = (g_tr.tp3>0 && InpTP3R>0) ? MathAbs(g_tr.tp3-g_tr.entry)/InpTP3R : MathAbs(g_tr.entry-g_tr.sl);
+      if(g_tr.risk<=0) { Print("WildChance: own position ",g_tr.ticket," has no SL/TP to rebuild from - left to the broker stops"); return; }
+      g_tr.tp1=NormalizeDouble(g_tr.entry+g_tr.dir*g_tr.risk*InpTP1R,_Digits);
+      g_tr.tp2=NormalizeDouble(g_tr.entry+g_tr.dir*g_tr.risk*InpTP2R,_Digits);
+      g_tr.h1 = g_tr.sl>0 && ((buy && g_tr.sl>=g_tr.entry) || (!buy && g_tr.sl<=g_tr.entry));   // already at BE
+      g_tr.h2 = false;
+      g_tr.initLots = g_tr.h1 ? posInfo.Volume()*1.5 : posInfo.Volume();
+      g_tr.openTime=(datetime)posInfo.Time();
+      g_tr.maxHoldSeconds = InpUseLunarEngine ? (buy?InpNewMoonHoldDays:InpFullMoonHoldDays)*86400 : InpMaxBarsInTrade*PeriodSeconds();
+      g_tr.active=true;
+      SaveTradeState();
+      Print("WildChance: re-adopted open position ",g_tr.ticket," (rebuilt plan: risk ",DoubleToString(g_tr.risk,_Digits),
+            ", TP1 ",g_tr.h1?"already at BE":"pending",")");
+     }
+   if(InpDrawTradePlan) DrawPlan();
+   g_lastResult = "RESUMED "+g_tr.setup;
+  }
+
+//+------------------------------------------------------------------+
 //| 6. POSITION MANAGEMENT (TP1/TP2 partials, BE, time exits)        |
 //+------------------------------------------------------------------+
 void ManageLivePosition()
   {
    if(!g_tr.active) return;
    if(!posInfo.SelectByTicket(g_tr.ticket))
-     { g_tr.active=false; g_lastResult="CLOSED ("+g_tr.setup+")"; ClearPlan(); return; }
+     { g_tr.active=false; ClearTradeState(); g_lastResult="CLOSED ("+g_tr.setup+")"; ClearPlan(); return; }
    bool buy = (g_tr.dir>0);
    double px = buy ? SymbolInfoDouble(_Symbol,SYMBOL_BID) : SymbolInfoDouble(_Symbol,SYMBOL_ASK);
 
    if((TimeCurrent()-g_tr.openTime) >= g_tr.maxHoldSeconds)
-     { trade.PositionClose(g_tr.ticket); g_tr.active=false; g_lastResult="TIME EXIT"; ClearPlan(); return; }
+     { trade.PositionClose(g_tr.ticket); g_tr.active=false; ClearTradeState(); g_lastResult="TIME EXIT"; ClearPlan(); return; }
    if(InpCloseBeforeWknd)
      {
       MqlDateTime dt; TimeToStruct(TimeGMT(), dt);
       if(dt.day_of_week==5 && dt.hour>=InpFridayCloseHour)
-        { trade.PositionClose(g_tr.ticket); g_tr.active=false; g_lastResult="WEEKEND EXIT"; ClearPlan(); return; }
+        { trade.PositionClose(g_tr.ticket); g_tr.active=false; ClearTradeState(); g_lastResult="WEEKEND EXIT"; ClearPlan(); return; }
      }
 
    double minLot=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_MIN), step=SymbolInfoDouble(_Symbol,SYMBOL_VOLUME_STEP);
@@ -1085,6 +1169,7 @@ void ManageLivePosition()
       g_tr.h1 = true;
       if(InpBEAfterTP1 && trade.PositionModify(g_tr.ticket, NormalizeDouble(g_tr.entry,_Digits), g_tr.tp3))
          g_tr.sl = g_tr.entry;
+      SaveTradeState();
       if(InpDrawTradePlan) DrawPlan();
      }
    if(g_tr.h1 && !g_tr.h2 && ((buy && px>=g_tr.tp2) || (!buy && px<=g_tr.tp2)))
@@ -1092,6 +1177,7 @@ void ManageLivePosition()
       if(InpUsePartials && posInfo.SelectByTicket(g_tr.ticket) && third>=minLot && posInfo.Volume()-third>=minLot)
          trade.PositionClosePartial(g_tr.ticket, third);
       g_tr.h2 = true;
+      SaveTradeState();
       if(InpDrawTradePlan) DrawPlan();
      }
   }
@@ -1803,7 +1889,7 @@ void SetVal(string key,string text,color clr=clrAqua)
 void UpdateHUD()
   {
    double eq=AccountInfoDouble(ACCOUNT_EQUITY);
-   SetVal("title",(MQLInfoInteger(MQL_DEBUG) ? "DEBUG RUN - attach from Navigator! " : "")+"v4.70 "+g_presetName+" P"+IntegerToString(InpPhase)+"  init "+DoubleToString(g_initialBalance,0),clrWhite);
+   SetVal("title",(MQLInfoInteger(MQL_DEBUG) ? "DEBUG RUN - attach from Navigator! " : "")+"v4.71 "+g_presetName+" P"+IntegerToString(InpPhase)+"  init "+DoubleToString(g_initialBalance,0),clrWhite);
    if(g_minDays > 0)
       SetVal("days", g_minDaysProfitable ?
              IntegerToString(g_profitDays)+"/"+IntegerToString(g_minDays)+" profitable (payout)" :

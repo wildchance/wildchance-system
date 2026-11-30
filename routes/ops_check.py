@@ -359,6 +359,13 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/ea-watchdog")
+async def ea_watchdog(notify: bool = False):
+    """Is MT5 talking? Alerts once when it goes silent in market hours, and when it is back."""
+    from services import ea_watchdog as w
+    return await w.run(notify=notify)
+
+
 @router.get("/radar")
 async def radar(notify: bool = False, symbol: Optional[str] = None):
     """Level radar: dealer walls + yearly zones, mitigation status, approach + wall-update alerts."""

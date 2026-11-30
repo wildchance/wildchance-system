@@ -91,7 +91,7 @@ def test_gate_is_public_but_owner_routes_are_not(monkeypatch):
 
 def test_ea_has_gate_and_parses_compact_json():
     src = open("mt5_bridge/WildChance_PropEA_v4.mq5").read()
-    assert '#property version   "4.70"' in src
+    assert '#property version   "4.71"' in src
     assert "/bridge/gate?symbol=" in src and "X-Bridge-Token" in src
     assert 'riskPct = MathMin(riskPct, appRisk)' in src
     from fastapi.responses import JSONResponse
@@ -253,3 +253,14 @@ def test_ea_risk_audit_v469():
     assert 'input bool     InpOnePerCluster     = true;' in src and 'return "INDICES";' in src
     assert "GlobalVariableSetOnCondition(gv, now, last)" in src
     assert src.index("ClaimOpenSlot() ||") < src.index("trade.Buy(lots")
+
+
+def test_ea_trade_state_survives_restarts():
+    import re
+    src = open("mt5_bridge/WildChance_PropEA_v4.mq5", encoding="utf-8").read()
+    assert "RestoreTradeState();" in src and "GlobalVariablesFlush();" in src
+    # every end of a trade clears the saved plan; every change saves it
+    assert src.count("ClearTradeState();") >= 4 and src.count("SaveTradeState();") >= 4
+    init = src[src.index("int OnInit()"):src.index("return(INIT_SUCCEEDED);")]
+    assert init.index("LoadGuardState();") < init.index("RestoreTradeState();")
+    assert re.search(r"ChartSymbol\(owner\) != \"\"", src)          # a second chart never adopts the same trade
