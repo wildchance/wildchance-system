@@ -152,6 +152,7 @@ def jobs() -> List[Job]:
         # Agency desk: AI analysts file their views (shadow seat) before London, NY and the Asia open
         Job("agency_desk", UTC, (6, 12, 21), 20, ((G, "/ops/agency?run=true"),)),
         Job("rr_weekly", NY, (12,), 25, ((G, "/ops/rr?notify=true"),), days=(6,)),   # Sunday, after the backtests
+        Job("zone_watch", UTC, None, 7, ((G, "/ops/zones?notify=true"),)),            # hourly: yearly zones tapped?
         Job("pairs_scan", UTC, (7,), 5, ((G, "/ops/pairs?notify=true"),), days=WEEKDAYS),
         # gold weekly swing (paper): every completed 30-min bar, Monday map → Friday close
         Job("gold_weekly_a", NY, None, 2, ((G, "/ops/goldweekly"),), days=WEEKDAYS),

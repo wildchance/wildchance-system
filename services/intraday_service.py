@@ -25,8 +25,35 @@ DEFAULT_WATCH = [
 ]
 
 
+def _payload_closes(d) -> Optional[List[float]]:
+    """TwelveData-shaped payload (newest first) → closes oldest-first."""
+    vals = sorted((d or {}).get("values") or [], key=lambda v: str(v.get("datetime")))
+    out = []
+    for v in vals:
+        try:
+            out.append(float(v["close"]))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out or None
+
+
 async def _closes(ins, interval: str, outputsize: int):
-    """TwelveData first, then Finnhub 1h candles, else None."""
+    """EA broker bars (free) → free price pool → TwelveData → Finnhub 1h candles, else None.
+    The hourly scan used to spend 12 TwelveData credits an hour and queue behind the limiter."""
+    try:
+        from services import broker_feed
+        c = _payload_closes(await broker_feed.td_values(ins.symbol, interval, outputsize))
+        if c and len(c) >= outputsize * 0.8:
+            return c, "broker"
+    except Exception:
+        pass
+    try:
+        from services.price_pool import alt_values
+        c = _payload_closes(await alt_values(ins.symbol, interval, outputsize))
+        if c and len(c) >= outputsize * 0.8:
+            return c, "pool"
+    except Exception:
+        pass
     closes = await instrument_closes(ins.td_symbol, interval, outputsize)
     if closes:
         return closes, "twelvedata"

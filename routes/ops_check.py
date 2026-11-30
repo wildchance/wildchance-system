@@ -359,6 +359,13 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/zones")
+async def zones(notify: bool = False):
+    """Yearly CBDR zone watch: check the latest 1h candle against every zone; alert on new taps."""
+    from services import zone_watch
+    return await zone_watch.run(notify=notify)
+
+
 @router.get("/rr")
 async def rr(days: int = 28, notify: bool = False):
     """Risk-reward audit: planned vs banked R per engine + account risk state."""

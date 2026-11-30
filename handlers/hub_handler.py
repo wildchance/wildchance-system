@@ -1200,6 +1200,25 @@ async def _rr_text(args):
     return head + "\n" + rr_audit.text(rr_audit.weekly(rows, days), [r for r in rows if r.get("result") == "open"], days)
 
 
+async def _zones_text(args):
+    """/zones — the latest yearly-zone taps · /zones XAU/USD for one market."""
+    from services import zone_watch
+    t = await zone_watch.recent()
+    if args:
+        want = args[0].upper().replace("/", "")
+        t = [x for x in t if x["symbol"].replace("/", "") == want]
+    if not t:
+        return "🎯 No yearly zone taps recorded yet (checked hourly). Overlay: /terminal/yearly"
+    lines = ["🎯 Yearly zone taps (newest last)"]
+    lines += [f"• {x['t'][:16]} {x['symbol']} {x['kind']}: {x['label']} @ {x['price']:g}"
+              + (f" · desk {x['desk']}" if x.get("desk") else "") for x in t[-12:]]
+    return "\n".join(lines)
+
+
+HANDLERS["zones"] = _owner_cmd(_zones_text)
+OWNER_COMMANDS += [("zones", "Yearly CBDR zone taps (hourly watch): /zones · /zones XAUUSD (owner)")]
+
+
 HANDLERS["rr"] = _owner_cmd(_rr_text)
 OWNER_COMMANDS += [("rr", "Risk-reward audit + account risk: /rr · /rr 90 · /rr resetpeak after a withdrawal (owner)")]
 
