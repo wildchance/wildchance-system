@@ -80,6 +80,8 @@ def gate_state(g: Dict, bars: List[Dict], today: dt.date) -> Dict:
     """Owner's close-gate (e.g. W1 OB 3,650: weekly close above = BUY side, below = SELL side).
     Reads the last COMPLETED week (tf W1) or month (tf MN) from daily bars {d, close}."""
     tf = str(g.get("tf", "W1")).upper()
+    if str(g.get("level")).lower() == "pwh":
+        return _pwh_gate(g, bars, today)
     if tf == "MN":
         key = lambda d: (d.year, d.month)                                # noqa: E731
         cur = (today.year, today.month)
@@ -91,7 +93,7 @@ def gate_state(g: Dict, bars: List[Dict], today: dt.date) -> Dict:
         d = dt.date.fromisoformat(str(b["d"])[:10])
         if key(d) < cur:
             last = (d, float(b["close"]))
-    out = {"level": g["level"], "label": g.get("label", "gate"), "tf": tf, "note": g.get("note")}
+    out = {"key": g["level"], "level": g["level"], "label": g.get("label", "gate"), "tf": tf, "note": g.get("note")}
     if not last:
         return {**out, "side": None, "text": f"{tf} {g.get('label', 'gate')} {_f(g['level'])}: no completed close yet"}
     side = 1 if last[1] > g["level"] else -1 if last[1] < g["level"] else 0
@@ -100,6 +102,28 @@ def gate_state(g: Dict, bars: List[Dict], today: dt.date) -> Dict:
             "margin": round(last[1] - g["level"], 2),
             "text": f"{tf} {g.get('label', 'gate')} {_f(g['level'])}: last {tf} close {_f(last[1])} "
                     f"({last[0]:%d %b}, {last[1] - g['level']:+,.2f}) → {word} side"}
+
+
+def _pwh_gate(g: Dict, bars: List[Dict], today: dt.date) -> Dict:
+    """Dynamic gate: the last completed DAILY close vs the previous completed week's high.
+    Above = 'above' (BUY: buys best confirmed); below = 'below' (default WAIT — not a sell)."""
+    rows = sorted(({"d": dt.date.fromisoformat(str(b["d"])[:10]), "high": float(b["high"]), "close": float(b["close"])}
+                   for b in bars), key=lambda r: r["d"])
+    cur = tuple(today.isocalendar()[:2])
+    weeks = sorted({tuple(r["d"].isocalendar()[:2]) for r in rows if tuple(r["d"].isocalendar()[:2]) < cur})
+    out = {"key": "pwh", "level": None, "label": g.get("label", "PWH"), "tf": "D1", "note": g.get("note")}
+    done = [r for r in rows if r["d"] < today]
+    if not weeks or not done:
+        return {**out, "side": None, "text": "D1 close vs PWH: not enough history yet"}
+    pw = weeks[-1]
+    pwh = max(r["high"] for r in rows if tuple(r["d"].isocalendar()[:2]) == pw)
+    last = done[-1]
+    side = 1 if last["close"] > pwh else 0
+    word = str(g.get("above", "BUY")).upper() if side else str(g.get("below", "WAIT")).upper()
+    return {**out, "level": round(pwh, 2), "side": side, "bias": word, "close": last["close"],
+            "close_date": last["d"].isoformat(), "margin": round(last["close"] - pwh, 2),
+            "text": f"D1 close vs {g.get('label', 'PWH')} {_f(pwh)}: last close {_f(last['close'])} "
+                    f"({last['d']:%d %b}, {last['close'] - pwh:+,.2f}) → {word}"}
 
 
 def combine(lg: Dict, edge: Optional[Dict], spot: Optional[Dict], gates: Optional[List[Dict]] = None) -> Dict:
@@ -156,7 +180,7 @@ def evaluate(symbol: str, th: Dict, bars: List[Dict], price: float, edge: Option
         elif lg["leg"] in ("final_leg", "early_break"):
             state = "confirmed" if s["side"] == "SELL" else "invalidated"
         nxt = next((t for t in s.get("targets") or [] if (t > price if s["side"] == "BUY" else t < price)), None)
-        need = [g for g in gates if g["level"] in (s.get("needs_gate") or [])]
+        need = [g for g in gates if g.get("key") in (s.get("needs_gate") or [])]
         conf = None
         if need:                                  # e.g. Elliott wave-5 buys need the W1 close above 3,650
             conf = all(g.get("bias") == s["side"] for g in need)
