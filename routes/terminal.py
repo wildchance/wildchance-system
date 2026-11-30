@@ -4,6 +4,8 @@
   GET /terminal/data?token=…   one JSON with every tile (cached reads — no paid calls)
   GET /terminal/walls          dealer walls on candlesticks — one small chart per market
   GET /terminal/walls/data     candles (EA broker bars → free pool, never TwelveData) + walls
+  GET /terminal/yearly         yearly CBDR on higher-timeframe candles: boxes, ladder, zones, plan
+  GET /terminal/yearly/data    the cached yearly analysis + its daily bars (no extra fetch) + zone touches
 """
 
 import asyncio
@@ -88,6 +90,81 @@ async def walls_data(tf: str = "1h") -> dict:
            "tiles": [t for t in tiles if t["bars"] or t["walls"]]}
     _walls_cache[tf] = (time.time(), out)
     return out
+
+
+_YEARLY_PAGE = os.path.join(os.path.dirname(__file__), "..", "static", "terminal", "yearly.html")
+
+
+@router.get("/yearly", response_class=HTMLResponse)
+async def yearly_page():
+    with open(_YEARLY_PAGE, encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+def weekly_bars(daily: list) -> list:
+    """Daily (date, o, h, l, c) → weekly candles {t, o, h, l, c} (Monday-keyed, UTC)."""
+    out: dict = {}
+    for d, o, h, lo, c in daily:
+        wk = d - dt.timedelta(days=d.weekday())
+        t = int(dt.datetime(wk.year, wk.month, wk.day, tzinfo=dt.timezone.utc).timestamp())
+        x = out.get(t)
+        if not x:
+            out[t] = {"t": t, "o": o, "h": h, "l": lo, "c": c}
+        else:
+            x["h"], x["l"], x["c"] = max(x["h"], h), min(x["l"], lo), c
+    return [out[k] for k in sorted(out)]
+
+
+def near_clusters(r: dict, n: int = 5) -> list:
+    """The n clusters nearest price + every golden one (inside the OTE) — the rest is chart noise."""
+    px = r.get("price") or 0
+    cl = sorted(r.get("clusters") or [], key=lambda c: abs((c.get("mid") or 0) - px))
+    keep = cl[:n] + [c for c in cl[n:] if c.get("in_ote")]
+    return sorted(keep, key=lambda c: c.get("mid") or 0)
+
+
+def yearly_tile(r: dict, daily: list, tf: str, touches: list) -> dict:
+    if tf == "1day":
+        bars = [{"t": int(dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc).timestamp()),
+                 "o": o, "h": h, "l": lo, "c": c} for d, o, h, lo, c in daily[-320:]]
+    else:
+        bars = weekly_bars(daily[-262 * 3:])
+    ctrl = next((y for y in r.get("years") or [] if y["year"] == r.get("control")), None)
+    boxes = [{"year": y["year"], "low": y["box_low"], "high": y["box_high"], "mean": y.get("mean"),
+              "start": int(dt.datetime(y["year"], 1, 1, tzinfo=dt.timezone.utc).timestamp()),
+              "end": int(dt.datetime(y["year"] + 1, 12, 31, tzinfo=dt.timezone.utc).timestamp()),
+              "position": y.get("position_dev"), "peak": y.get("peak")} for y in r.get("years") or []]
+    p = r.get("plan") or {}
+    return {"symbol": r["symbol"], "price": r.get("price"), "as_of": r.get("as_of"), "control": r.get("control"),
+            "bars": bars, "boxes": boxes,
+            "ladder": [{"k": k, "price": v} for k, v in ((ctrl or {}).get("levels") or {}).items()],
+            "clusters": [{k: c.get(k) for k in ("low", "high", "mid", "members", "in_ote")} for c in near_clusters(r)],
+            "ote": r.get("ote"), "magnet": r.get("magnet"), "forming": r.get("forming"),
+            "plan": {k: p.get(k) for k in ("side", "status", "entry", "stop", "targets", "note", "zone")} if p else None,
+            "touches": touches[-8:]}
+
+
+async def yearly_data(tf: str = "1week") -> dict:
+    from routes.yearly import DEFAULT
+    from services import yearly_cbdr as yc
+    tf = "1day" if tf == "1day" else "1week"
+    try:
+        from services import zone_watch
+        touches = await zone_watch.recent()
+    except Exception:
+        touches = []
+    tiles = []
+    for s in [x.strip() for x in DEFAULT.split(",")]:
+        r = await _safe(yc.run(s), {}) or {}
+        daily = yc.cached_daily(s)
+        if r.get("ok") and daily:
+            tiles.append(yearly_tile(r, daily, tf, [t for t in touches if t.get("symbol") == s]))
+    return {"tf": tf, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "tiles": tiles}
+
+
+@router.get("/yearly/data")
+async def yearly_json(tf: str = "1week"):
+    return await yearly_data(tf)
 
 
 @router.get("/walls/data")

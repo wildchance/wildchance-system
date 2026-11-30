@@ -25,6 +25,7 @@ Bars are (date, open, high, low, close) oldest-first.
 from __future__ import annotations
 
 import datetime as dt
+import math
 import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -816,6 +817,10 @@ async def run(symbol: str, years_back: int = YEARS_BACK) -> Dict:
     annotate_reach(r)
     p = r.get("plan") if r.get("ok") else None
     if p and p.get("status") == "limit":
+        far = too_far(p["entry"], daily)
+        if far:                                           # a years-scale level is not this month's trade
+            r["plan"] = p = {"side": p["side"], "status": "far", "zone": p["entry"], "note": far}
+    if p and p.get("status") == "limit":
         weekly = await tg.weekly_profile(symbol)
         g = tg.evaluate(symbol, p["side"], p["entry"], p["stop"], [t["price"] for t in p["targets"]],
                         weekly=weekly)
@@ -823,8 +828,35 @@ async def run(symbol: str, years_back: int = YEARS_BACK) -> Dict:
         g["allow"] = not g["reasons"]
         p["gate"] = g
     if r.get("ok"):
-        _cache[f"{symbol}:{years_back}"] = {"r": r, "_t": time.time()}
+        _cache[f"{symbol}:{years_back}"] = {"r": r, "_t": time.time(), "daily": daily}
     return r
+
+
+def cached_daily(symbol: str, years_back: int = YEARS_BACK) -> List:
+    """The daily bars behind the last run() (for the yearly page — no extra fetch)."""
+    hit = _cache.get(f"{symbol}:{years_back}")
+    return list(hit.get("daily") or []) if hit else []
+
+
+PLAN_MAX_SIGMA = float(config("YEARLY_PLAN_MAX_SIGMA", default="2.0"))
+
+
+def too_far(entry: float, daily: Sequence[DatedOHLC], sigma: float = PLAN_MAX_SIGMA) -> Optional[str]:
+    """None when the limit is within this month's reach (σ of 60 daily returns × √21 × sigma);
+    otherwise the note shown instead of a limit order."""
+    closes = [b[4] for b in daily[-61:] if b[4]]
+    if len(closes) < 30:
+        return None
+    rets = [math.log(b / a) for a, b in zip(closes, closes[1:]) if a > 0 and b > 0]
+    m = sum(rets) / len(rets)
+    sd = math.sqrt(sum((x - m) ** 2 for x in rets) / (len(rets) - 1))
+    reach = sd * math.sqrt(21) * sigma
+    px = closes[-1]
+    dist = abs(math.log(entry / px))
+    if dist <= reach:
+        return None
+    return (f"nearest golden zone {entry:g} is {100 * (math.exp(dist) - 1):.0f}% away — beyond this month's "
+            f"{sigma:g}σ reach ({100 * (math.exp(reach) - 1):.0f}%), watched as a zone, not a limit")
 
 
 async def alert(symbols: List[str], years_back: int = YEARS_BACK, notify: bool = True) -> Dict:

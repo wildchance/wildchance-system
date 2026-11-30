@@ -260,6 +260,13 @@ async def _access_gate(request, call_next):
     return await call_next(request)
 
 
+def _scheduled(request) -> bool:
+    """A call made by the in-app scheduler (/cron/tick) — carries the internal token."""
+    import hmac
+    from services.access import INTERNAL_TOKEN
+    return hmac.compare_digest(str(request.headers.get("x-internal-token") or ""), INTERNAL_TOKEN)
+
+
 @app.middleware("http")
 async def _error_meter(request, call_next):
     """Every crash (500) and every slow request is counted (services/errors.py)."""
@@ -275,7 +282,8 @@ async def _error_meter(request, call_next):
     if resp.status_code >= 500:
         kind = "upstream_data" if resp.status_code in (502, 503, 504) else "http_500"   # 502 = feed had no data
         _err.record(kind, f"{request.method} {request.url.path}", f"HTTP {resp.status_code}", secs * 1000)
-    elif secs > _err.SLOW_REQUEST_S and not request.url.path.startswith(("/cron/", "/ops/checklist")):
+    elif secs > _err.SLOW_REQUEST_S and not request.url.path.startswith(("/cron/", "/ops/checklist")) \
+            and not _scheduled(request):                  # scheduler batch jobs: cron_slow (> 120 s) covers them
         _err.record("slow_request", f"{request.method} {request.url.path}", f"{secs:.0f} s", secs * 1000)
     return resp
 
