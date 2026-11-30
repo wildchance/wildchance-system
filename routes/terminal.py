@@ -4,6 +4,7 @@
   GET /terminal/data?token=…   one JSON with every tile (cached reads — no paid calls)
   GET /terminal/walls          dealer walls on candlesticks — one small chart per market
   GET /terminal/walls/data     candles (EA broker bars → free pool, never TwelveData) + walls
+  GET /terminal/walls/detail   one market, ~400 bars + all walls, for the big chart
   GET /terminal/yearly         yearly CBDR on higher-timeframe candles: boxes, ladder, zones, plan
   GET /terminal/yearly/data    the cached yearly analysis + its daily bars (no extra fetch) + zone touches
 """
@@ -63,11 +64,11 @@ def wall_kind(label: str) -> str:
     return "ceiling" if ("ceiling" in lb or "hedge wall" in lb) else "floor" if ("floor" in lb or "shelf" in lb) else "pivot"
 
 
-async def _wall_tile(symbol: str, tf: str) -> dict:
+async def _wall_tile(symbol: str, tf: str, n: int = 0) -> dict:
     from services import broker_feed
     from services.price_pool import alt_values
     from services.options_levels import run as opt_run
-    n = WALL_TFS[tf]
+    n = n or WALL_TFS[tf]
     src, bars = "broker", _bars_from(await _safe(broker_feed.td_values(symbol, tf, n), None))
     if len(bars) < 20:                                          # EA not pushing this market → free pool
         src, bars = "pool", _bars_from(await _safe(alt_values(symbol, tf, n), None))
@@ -165,6 +166,26 @@ async def yearly_data(tf: str = "1week") -> dict:
 @router.get("/yearly/data")
 async def yearly_json(tf: str = "1week"):
     return await yearly_data(tf)
+
+
+_detail_cache: dict = {}
+
+
+@router.get("/walls/detail")
+async def walls_detail(symbol: str, tf: str = "1h"):
+    """One market for the big chart: ~400 bars + every wall (cached 5 min)."""
+    import time
+    tf = tf if tf in WALL_TFS else "1h"
+    sym = next((x for x in OPTION_SYMS if x.replace("/", "") == symbol.upper().replace("/", "")), None)
+    if not sym:
+        return {"ok": False, "reason": f"{symbol} has no dealer walls"}
+    key = f"{sym}:{tf}"
+    hit = _detail_cache.get(key)
+    if hit and time.time() - hit[0] < 300:
+        return hit[1]
+    out = {"ok": True, "tf": tf, **(await _wall_tile(sym, tf, 400))}
+    _detail_cache[key] = (time.time(), out)
+    return out
 
 
 @router.get("/walls/data")

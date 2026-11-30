@@ -57,3 +57,17 @@ def test_walls_data_uses_broker_then_pool_never_twelvedata(monkeypatch):
     assert eur["bar_source"] == "pool"
     assert _run(terminal.walls_data("4h")) is d                          # cached
     terminal._walls_cache.clear()
+
+
+def test_walls_detail_one_market_more_bars(monkeypatch):
+    seen = {}
+
+    async def tile(symbol, tf, n=0):
+        seen.update(symbol=symbol, tf=tf, n=n)
+        return {"symbol": symbol, "bars": [{"t": 1, "o": 1, "h": 1, "l": 1, "c": 1}], "walls": [], "live": 1}
+    monkeypatch.setattr(terminal, "_wall_tile", tile)
+    terminal._detail_cache.clear()
+    d = _run(terminal.walls_detail("xauusd", "4h"))
+    assert d["ok"] and seen == {"symbol": "XAU/USD", "tf": "4h", "n": 400}
+    assert not _run(terminal.walls_detail("DOGEUSD"))["ok"]
+    terminal._detail_cache.clear()
