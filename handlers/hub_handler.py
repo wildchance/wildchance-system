@@ -1308,6 +1308,16 @@ async def _cot_text(args):
 
 
 HANDLERS["cot"] = _owner_cmd(_cot_text)
+
+
+async def _focus_text(args):
+    """/focus — COT focus bot: trigger zones of USD/JPY, USOIL, USD/CAD, NZD/USD, XAG/USD + scoreboard."""
+    from services import cot_focus_bot
+    return (await cot_focus_bot.run())["text"]
+
+
+HANDLERS["focus"] = _owner_cmd(_focus_text)
+OWNER_COMMANDS += [("focus", "COT focus bot: trigger zones of the 5 focus markets, open shadow trades, council scoreboard (owner)")]
 OWNER_COMMANDS += [("cot", "COT watch: crowd extremes + yearly box, 10 markets, shadow record (owner)")]
 
 
