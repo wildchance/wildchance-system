@@ -1366,7 +1366,9 @@ async def _ladder_text(args):
             return "the stop must be on the losing side of the entry, with at least one target"
         src = "manual · owner"
     else:
-        rows = [r for r in await signal_tracker._load() if r.get("symbol") == sym and r.get("result") != "void"
+        want = sym.replace("/", "")
+        rows = [r for r in await signal_tracker._load() if str(r.get("symbol", "")).replace("/", "").upper() == want
+                and r.get("result") != "void"
                 and str(r.get("source", "")).startswith("sniper")]
         if not rows:
             return f"No tracked sniper signal on {sym} — send the levels: {usage}"
