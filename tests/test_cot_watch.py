@@ -84,3 +84,33 @@ def test_quarterly_stop_plan_and_r_grading():
     assert hit["r"] == -1.0 and hit["exit_how"].startswith("stopped")
     ok = cw.grade(e, 1.066, [(dt.date(2026, 12, 3), 1.03, 1.04, 1.01, 1.03)])
     assert ok["r"] == 2.0 and ok["exit_how"] == "8 weeks"
+
+
+def test_a_look_never_records_events(monkeypatch):
+    import asyncio
+    from services import data_store
+    store = {}
+
+    async def get(k):
+        return store.get(k), None
+
+    async def put(k, v):
+        store[k] = v
+
+    rows = _rows(list(range(0, 60000, 1000)) + [-5000])
+
+    async def hist(m):
+        return rows
+
+    async def bars(sym):
+        return _bars(0.64, 0.68, 0.635)
+    monkeypatch.setattr(data_store, "get", get)
+    monkeypatch.setattr(data_store, "put", put)
+    monkeypatch.setattr(cw, "history", hist)
+    monkeypatch.setattr(cw, "_bars", bars)
+    loop = asyncio.new_event_loop()
+    try:
+        look = loop.run_until_complete(cw.run(notify=False, today=dt.date(2026, 12, 1)))
+    finally:
+        loop.close()
+    assert any(m["event"] for m in look["state"]["markets"]) and cw.KEY_BOOK not in store

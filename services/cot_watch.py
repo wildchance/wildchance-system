@@ -215,7 +215,9 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
         st = assess(m, rows, bars, today)
         markets.append(st)
         key = f"{m}:{st['report']}"
-        if st["event"] and bars and not any(b["key"] == key for b in book):
+        # only the scheduled (notify) run records events and grades — a look (/cot, ?notify=false) never
+        # writes the book, so no event is ever recorded without its alert and ladder
+        if notify and st["event"] and bars and not any(b["key"] == key for b in book):
             plan = trade_plan(st["trade_side"], bars[-1][4], quarter_box(bars, today), atr20(bars)) or {}
             book.append({"key": key, "market": m, "symbol": symbol, "side": st["trade_side"], "report": st["report"],
                          "entry_date": today.isoformat(), "entry": bars[-1][4], "index": st["index"],
@@ -233,7 +235,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
                         + f" — crowd {st['crowd']} (index {st['index']:.0f}), yearly box {st['box']['pos']:+.2f}. "
                         f"Shadow, graded {book[-1]['exit_due']}. History for {m}: {st['history']}")
         for i, b in enumerate(book):
-            if b["market"] != m or b.get("status") != "open" or not bars:
+            if not notify or b["market"] != m or b.get("status") != "open" or not bars:
                 continue
             after = [x for x in bars if x[0].isoformat() > b["entry_date"]]
             stopped = b.get("stop") and any((x[3] <= b["stop"]) if b["side"] == "BUY" else (x[2] >= b["stop"])
@@ -245,7 +247,8 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
                             + (f" ({g['r']:+}R)" if "r" in g else "") + f" — {g['exit_how']}")
     state = {"t": time.time(), "asof": today.isoformat(), "markets": markets}
     await data_store.put(KEY_STATE, state)
-    await data_store.put(KEY_BOOK, book)
+    if notify:
+        await data_store.put(KEY_BOOK, book)
     if notify and news:
         from services.owner_notify import send
         await send("\n".join(news + ["Context only — the COT watch is shadow-tracked, not traded. /cot"]))
