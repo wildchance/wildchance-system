@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Interest Rates — WildChance</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121821; --line:#1f2a36; --text:#d7e0ea; --muted:#7f8ea3;
+          --up:#2bd47d; --down:#ff5c6c; --warn:#f5b84b; --accent:#4cc3ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:baseline; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--bg); }
+  header h1 { font-size:15px; margin:0; letter-spacing:.08em; color:var(--accent); }
+  header a { color:var(--accent); text-decoration:none; }
+  .meta { color:var(--muted); }
+  .strip { overflow:hidden; white-space:nowrap; border-bottom:1px solid var(--line); background:#070a0e; }
+  .strip .run { display:inline-block; padding:5px 0; animation:tick 120s linear infinite; }
+  .strip:hover .run { animation-play-state:paused; }
+  .strip .q { margin:0 18px; font-variant-numeric:tabular-nums; }
+  .strip .q b { font-weight:normal; margin-right:6px; }
+  @keyframes tick { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .strip .run { animation:none; } .strip { overflow-x:auto; } }
+  main { display:grid; gap:12px; padding:12px 16px 32px; grid-template-columns:repeat(auto-fill, minmax(360px, 1fr)); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
+  section.wide { grid-column:1 / -1; }
+  section h2 { font-size:11px; margin:0 0 8px; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:3px 6px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+  th { color:var(--muted); font-weight:normal; cursor:pointer; user-select:none; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  .up { color:var(--up); } .down { color:var(--down); } .warn { color:var(--warn); } .muted { color:var(--muted); }
+  .scroll { overflow-x:auto; }
+  .tag { display:inline-block; padding:0 6px; border:1px solid var(--line); border-radius:10px; font-size:11px; }
+  .controls { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
+  .controls input, .controls select { background:#0b0f14; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:4px 8px; font:inherit; }
+  .note { color:var(--muted); font-size:12px; margin-top:6px; }
+  .cal { height:620px; }
+  .cal iframe { border:0; width:100%; height:100%; background:#fff; border-radius:6px; }
+  .err { color:var(--down); padding:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>WORLD INTEREST RATES</h1>
+  <span class="meta" id="asof">loading…</span>
+  <a href="/terminal">◂ wall street desk</a>
+  <a href="/terminal/walls">dealer walls ▸</a>
+  <a href="/terminal/yearly">yearly map ▸</a>
+</header>
+<div class="strip" id="strip"><span class="run muted">loading rates…</span></div>
+<main id="grid"></main>
+<script>
+let token = new URLSearchParams(location.search).get("token") || "";
+try {
+  if (token) { localStorage.setItem("wc_ops", token); history.replaceState(null, "", location.pathname); }
+  else { token = localStorage.getItem("wc_ops") || ""; }
+} catch (e) {}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+const pct = v => v == null ? "—" : `${Number(v).toFixed(2)}%`;
+const sg = v => v == null ? "—" : (v > 0 ? "+" : "") + v;
+const cls = v => v == null ? "muted" : v > 0 ? "up" : v < 0 ? "down" : "muted";
+const stanceCls = s => s === "hiking" ? "up" : s === "cutting" ? "down" : "muted";
+function tile(title, html, wide) { return `<section class="${wide ? "wide" : ""}"><h2>${esc(title)}</h2><div class="scroll">${html}</div></section>`; }
+const perfCells = p => p ? `<td class="num ${cls(p.m1)}">${sg(p.m1)}%</td><td class="num ${cls(p.m3)}">${sg(p.m3)}%</td><td class="num ${cls(p.y1)}">${p.y1 == null ? "—" : sg(p.y1) + "%"}</td>`
+                         : `<td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td>`;
+
+function strip(d) {
+  const items = d.rows.slice().sort((a, b) => (a.next_days ?? 999) - (b.next_days ?? 999)).map(r => {
+    const a = r.change_bp > 0 ? "▲" : r.change_bp < 0 ? "▼" : "•";
+    const nx = r.next_days != null ? ` <span class="muted">next ${r.next_days}d</span>` : "";
+    return `<span class="q"><b>${esc(r.country)}</b>${pct(r.rate)} <span class="${cls(r.change_bp)}">${a} ${sg(r.change_bp)}bp</span>${nx}</span>`;
+  }).join("");
+  document.getElementById("strip").innerHTML = `<span class="run">${items}${items}</span>`;
+}
+function emCarry(d) {
+  const rows = d.em_carry.map(r => `<tr><td>${esc(r.country)}</td><td class="num">${pct(r.rate)}</td><td class="num ${cls(r.carry_vs_usd)}">${sg(r.carry_vs_usd)}</td><td class="${stanceCls(r.stance)}">${r.stance}</td><td class="muted">${esc(r.etf || "")}</td>${perfCells(r.perf)}</tr>`).join("");
+  return tile("Emerging markets — carry over the Fed + market performance (USD)",
+    `<table><tr><th>country</th><th class="num">rate</th><th class="num">vs Fed</th><th>stance</th><th>ETF</th><th class="num">1M</th><th class="num">3M</th><th class="num">12M</th></tr>${rows}</table>
+     <div class="note">Carry is the policy-rate gap to the Fed (${pct(d.usd_rate)}). ETF returns are what a dollar investor got — they include the currency move.</div>`);
+}
+function emStrong(d) {
+  const rows = d.em_strong.map(r => `<tr><td>${esc(r.country)}</td><td class="num up">${sg(r.carry_vs_usd)}</td><td class="num ${cls(r.perf.m3)}">${sg(r.perf.m3)}%</td><td class="${stanceCls(r.stance)}">${r.stance}</td></tr>`).join("");
+  return tile("Diversification shortlist — paying carry AND rising (3M)",
+    rows ? `<table><tr><th>country</th><th class="num">vs Fed</th><th class="num">3M</th><th>stance</th></tr>${rows}</table>
+            <div class="note">A shortlist to research, not a buy list: high carry often comes with currency risk.</div>`
+         : '<span class="muted">no market data yet — performance fills in from free daily prices</span>');
+}
+function moves(d) {
+  const row = r => `<tr><td>${esc(r.country)}</td><td class="num">${pct(r.rate)}</td><td class="num ${cls(r.change_bp)}">${sg(r.change_bp)}bp</td><td class="muted">${esc(r.last_meeting)}</td></tr>`;
+  return tile(`Policy moves — ${d.counts.hiking} hiking · ${d.counts.cutting} cutting`,
+    `<table><tr><th colspan="4" class="up">Hiking (last move up, past 12 months)</th></tr>${d.hikers.map(row).join("")}
+     <tr><th colspan="4" class="down">Cutting</th></tr>${d.cutters.map(row).join("")}</table>`);
+}
+function upcoming(d) {
+  const rows = d.upcoming.map(r => `<tr><td>${esc(r.next_date)}</td><td>${esc(r.country)}</td><td class="muted">${esc(r.bank)}</td><td class="num">${pct(r.rate)}</td><td><span class="tag">${r.tier}</span></td></tr>`).join("");
+  return tile("Next decisions", `<table><tr><th>date</th><th>country</th><th>bank</th><th class="num">now</th><th>tier</th></tr>${rows}</table>`);
+}
+function cot(d) {
+  const ix = v => v == null ? '<td class="num muted">—</td>' : `<td class="num ${v >= 90 ? "up" : v <= 10 ? "down" : ""}">${v}</td>`;
+  const rows = (d.cot || []).map(c => `<tr><td>${esc(c.name)}</td><td class="num ${cls(c.spec_net)}">${c.spec_net?.toLocaleString() ?? "—"}</td><td class="num ${cls(c.spec_wow)}">${sg(c.spec_wow)}</td>${ix(c.spec_index)}${ix(c.lev_index)}${ix(c.comm_index)}<td class="warn">${esc(c.flag)}</td></tr>`).join("");
+  const asof = (d.cot || [])[0]?.date || "";
+  return tile(`COT positioning (report ${asof}) — 3-year index`,
+    rows ? `<table><tr><th>market</th><th class="num">spec net</th><th class="num">w/w</th><th class="num">spec</th><th class="num">lev funds</th><th class="num">commercial</th><th></th></tr>${rows}</table>
+           <div class="note">Index 100 = the most long in 3 years, 0 = the most short. Speculators at an extreme are crowded. Context only — not a signal until backtested.</div>`
+         : '<span class="muted">no COT history loaded</span>');
+}
+let ALL = [], sortKey = "rate", sortDir = -1, filt = {tier: "", q: ""};
+function fullTable() {
+  return tile("All central banks", `<div class="controls"><input id="q" placeholder="search country / bank"><select id="tier"><option value="">all tiers</option><option>DM</option><option>EM</option><option>Frontier</option></select></div><div id="tbl"></div>
+    <div class="note">Refresh: POST the pasted world-rates table to /terminal/rates/import (ops token).</div>`, true);
+}
+function renderTable() {
+  const cols = [["country", "country"], ["bank", "bank"], ["tier", "tier"], ["rate", "rate", 1], ["prev", "previous", 1], ["change_bp", "change", 1], ["carry_vs_usd", "vs Fed", 1], ["stance", "stance"], ["last_meeting", "last"], ["next_date", "next"]];
+  const q = filt.q.toLowerCase();
+  const rows = ALL.filter(r => (!filt.tier || r.tier === filt.tier) && (!q || (r.country + " " + r.bank + " " + r.name).toLowerCase().includes(q)))
+    .sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (x == null) - (y == null) || (x > y ? 1 : x < y ? -1 : 0) * sortDir; });
+  const head = cols.map(([k, n, num]) => `<th class="${num ? "num" : ""}" data-k="${k}">${n}${sortKey === k ? (sortDir > 0 ? " ▲" : " ▼") : ""}</th>`).join("");
+  const body = rows.map(r => `<tr><td>${esc(r.country)}</td><td class="muted" title="${esc(r.name)}">${esc(r.bank)}</td><td><span class="tag">${r.tier}</span></td><td class="num">${pct(r.rate)}</td><td class="num muted">${pct(r.prev)}</td><td class="num ${cls(r.change_bp)}">${sg(r.change_bp)}bp</td><td class="num ${cls(r.carry_vs_usd)}">${sg(r.carry_vs_usd)}</td><td class="${stanceCls(r.stance)}">${r.stance}</td><td class="muted">${esc(r.last_meeting)}</td><td>${esc(r.next_date || "—")}</td></tr>`).join("");
+  document.getElementById("tbl").innerHTML = `<table><tr>${head}</tr>${body}</table>`;
+  document.querySelectorAll("#tbl th").forEach(th => th.onclick = () => { const k = th.dataset.k; sortDir = sortKey === k ? -sortDir : -1; sortKey = k; renderTable(); });
+}
+function calendar() {
+  return tile("Economic calendar (Myfxbook)", `<div class="cal"><iframe title="Economic calendar" loading="lazy"
+    src="https://widget.mfbcdn.net/widget/calendar.html?lang=en&impacts=0,1,2,3&symbols=AUD,CAD,CHF,CNY,EUR,GBP,JPY,NZD,USD"></iframe></div>
+    <div class="note">Economic Calendar by <a href="https://www.myfxbook.com/forex-economic-calendar" target="_blank" rel="noopener" style="color:var(--accent)">Myfxbook.com</a></div>`, true);
+}
+async function load() {
+  try {
+    const r = await fetch("/terminal/rates/data", {headers: {"X-Ops-Token": token}});
+    if (!r.ok) throw new Error(r.status === 401 ? "open /terminal/rates?token=YOUR_OPS_TOKEN once — it is then remembered in this browser" : "HTTP " + r.status);
+    const d = await r.json();
+    ALL = d.rows;
+    document.getElementById("asof").textContent = `table as of ${d.asof} · ${d.counts.banks} central banks · Fed ${pct(d.usd_rate)}`;
+    strip(d);
+    document.getElementById("grid").innerHTML = [emCarry(d), emStrong(d), upcoming(d), moves(d), cot(d), fullTable(), calendar()].join("");
+    document.getElementById("q").oninput = e => { filt.q = e.target.value; renderTable(); };
+    document.getElementById("tier").onchange = e => { filt.tier = e.target.value; renderTable(); };
+    renderTable();
+  } catch (e) {
+    document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+  }
+}
+load();
+setInterval(load, 600000);
+</script>
+</body>
+</html>

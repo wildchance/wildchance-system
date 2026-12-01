@@ -15,7 +15,7 @@ import os
 import time
 from typing import Optional
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Body
 from fastapi.responses import HTMLResponse
 
 router = APIRouter(prefix="/terminal", tags=["terminal"])
@@ -39,6 +39,49 @@ async def _safe(coro, default=None, timeout: float = 12):
 async def page():
     with open(_PAGE, encoding="utf-8") as f:
         return HTMLResponse(f.read())
+
+
+_RATES_PAGE = os.path.join(os.path.dirname(__file__), "..", "static", "terminal", "rates.html")
+RATES_TTL_S = 600
+_rates_cache: dict = {}
+
+
+@router.get("/rates", response_class=HTMLResponse)
+async def rates_page():
+    with open(_RATES_PAGE, encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+async def rates_data() -> dict:
+    hit = _rates_cache.get("v")
+    if hit and time.time() - hit[0] < RATES_TTL_S:
+        return hit[1]
+    from services import cot_history, world_rates
+    rows = await world_rates.table()
+    perf = await _safe(world_rates.performance(), {}, 15) or {}
+    v = world_rates.view(rows, perf=perf)
+    try:
+        v["cot"] = cot_history.board()
+    except Exception:
+        v["cot"] = []
+    _rates_cache["v"] = (time.time(), v)
+    return v
+
+
+@router.get("/rates/data")
+async def rates_json():
+    """World policy rates (carry vs the Fed, hikers / cutters, next decisions), EM country-ETF
+    performance (free daily data) and the COT positioning board."""
+    return await rates_data()
+
+
+@router.post("/rates/import")
+async def rates_import(text: str = Body(..., media_type="text/plain"), asof: Optional[str] = None):
+    """Paste the whole world-rates table (country line + tab row per bank) to refresh it."""
+    from services import world_rates
+    out = await world_rates.import_text(text, asof)
+    _rates_cache.clear()
+    return out
 
 
 @router.get("/walls", response_class=HTMLResponse)

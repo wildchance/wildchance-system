@@ -1,0 +1,106 @@
+asof,country,bank,name,rate,prev,change_bp,last_meeting,next_days
+2026-12-01,Poland,NBP,National Bank of Poland,3.75,3.75,0,2026-11-04,1
+2026-12-01,Botswana,BOBC,Bank of Botswana,5.5,5.5,0,2026-10-29,2
+2026-12-01,India,RBI,Reserve Bank of India,5.5,5.25,25,2026-10-07,2
+2026-12-01,Kazakhstan,NBK,National Bank of Kazakhstan,15.75,16.25,-50,2026-10-23,3
+2026-12-01,Australia,RBA,Reserve Bank of Australia,4.85,4.6,25,2026-11-03,6
+2026-12-01,New Zealand,RBNZ,Reserve Bank of New Zealand,2.75,2.75,0,2026-10-28,7
+2026-12-01,Namibia,BON,Bank of Namibia,7.0,6.75,25,2026-10-28,8
+2026-12-01,Canada,BOC,Bank of Canada,2.5,2.25,25,2026-10-28,8
+2026-12-01,Kenya,CBK,Central Bank of Kenya,8.75,8.75,0,2026-10-07,8
+2026-12-01,United States,FRB,Federal Reserve,4.0,4.0,0,2026-10-28,8
+2026-12-01,Kuwait,CBK,Central Bank of Kuwait,3.5,3.5,0,2026-09-16,8
+2026-12-01,Qatar,QCB,Qatar Central Bank,4.6,4.35,25,2026-09-16,8
+2026-12-01,Saudi Arabia,SAMA,Saudi Central Bank,4.5,4.25,25,2026-09-16,8
+2026-12-01,Bahrain,CBB,Central Bank of Bahrain,4.75,4.5,25,2026-09-16,8
+2026-12-01,United Arab Emirates,CBUAE,Central Bank of the United Arab Emirates,3.9,3.65,25,2026-09-16,8
+2026-12-01,Brazil,BCB,Banco Central do Brasil,13.75,13.75,0,2026-11-04,8
+2026-12-01,Macau,AMCM,Monentary Authority of Macao,4.25,4.0,25,2026-09-17,8
+2026-12-01,Hong Kong,HKMA,Hong Kong Monetary Authority,4.25,4.0,25,2026-09-17,8
+2026-12-01,Switzerland,SNB,Swiss National Bank,0.0,0.0,0,2026-09-24,9
+2026-12-01,Serbia,NBS,National Bank of Serbia,6.0,5.75,25,2026-11-12,9
+2026-12-01,Turkey,CBRT,Central Bank of the Republic of Turkey,36.0,37.0,-100,2026-10-22,9
+2026-12-01,Peru,BCRP,Central Reserve Bank of Peru,4.5,4.25,25,2026-11-12,9
+2026-12-01,Pakistan,SBP,State Bank of Pakistan,12.0,11.5,50,2026-10-26,13
+2026-12-01,Armenia,CBA,Central Bank of Armenia,7.0,6.75,25,2026-11-03,14
+2026-12-01,Morocco,BKAM,Bank Al-Maghrib,2.25,2.25,0,2026-09-22,14
+2026-12-01,Hungary,MNB,National Bank of Hungary,5.5,5.5,0,2026-11-17,14
+2026-12-01,Chile,BCCH,Banco Central de Chile,4.5,4.5,0,2026-10-27,14
+2026-12-01,Uzbekistan,CBU,Central Bank of Uzbekistan,14.0,14.0,0,2026-11-04,15
+2026-12-01,Indonesia,BI,Bank Indonesia,6.0,5.75,25,2026-11-18,15
+2026-12-01,Georgia,NBG,National Bank of Georgia,8.25,8.25,0,2026-10-21,15
+2026-12-01,Albania,BOA,Bank of Albania,2.5,2.5,0,2026-11-04,15
+2026-12-01,Philippines,BSP,Bangko Sentral ng Pilipinas,5.5,5.0,50,2026-10-22,16
+2026-12-01,Taiwan,CBC,Central Bank of the Republic of China (Taiwan),2.0,2.0,0,2026-09-17,16
+2026-12-01,Norway,NB,Norges Bank,4.5,4.5,0,2026-11-05,16
+2026-12-01,Mongolia,BOM,Mongolbank,12.5,12.5,0,2026-09-17,16
+2026-12-01,United Kingdom,BOE,Bank of England,4.0,3.75,25,2026-11-05,16
+2026-12-01,Moldova,NBM,National Bank of Moldova,11.0,9.0,200,2026-11-05,16
+2026-12-01,Ukraine,NBU,National Bank of Ukraine,16.5,16.0,50,2026-10-29,16
+2026-12-01,Euro Area,ECB,European Central Bank,2.65,2.65,0,2026-10-29,16
+2026-12-01,Czech Republic,CNB,Czech National Bank,4.0,3.75,25,2026-11-05,16
+2026-12-01,Egypt,CBE,Central Bank of Egypt,20.0,19.0,100,2026-10-29,16
+2026-12-01,Mexico,BREMS,Banco de México,6.25,6.5,-25,2026-11-05,16
+2026-12-01,Paraguay,BCP,Banco Central del Paraguay,5.5,5.5,0,2026-11-20,16
+2026-12-01,Japan,BOJ,Bank of Japan,1.25,1.25,0,2026-10-30,16
+2026-12-01,Russia,CBR,Central Bank of Russia,14.0,14.0,0,2026-10-23,17
+2026-12-01,Colombia,BRC,Banco de la República de Colombia,12.25,12.25,0,2026-10-30,17
+2026-12-01,Jamaica,BOJ,Bank of Jamaica,6.5,6.0,50,2026-11-18,17
+2026-12-01,China,PBC,People's Bank of China,3.0,3.0,0,2026-11-20,19
+2026-12-01,Uruguay,BCU,Banco Central del Uruguay,6.0,6.0,0,2026-11-16,21
+2026-12-01,Azerbaijan,CBA,Central Bank of the Republic of Azerbaijan,6.5,6.5,0,2026-11-04,22
+2026-12-01,Thailand,BOT,Bank of Thailand,1.0,1.0,0,2026-10-28,22
+2026-12-01,Israel,BOI,Bank of Israel,3.25,3.25,0,2026-11-23,34
+2026-12-01,Angola,BNA,National Bank of Angola,14.0,14.75,-75,2026-11-17,45
+2026-12-01,Romania,BNR,National Bank of Romania,6.5,6.5,0,2026-11-12,49
+2026-12-01,Malaysia,NBKR,Central Bank of Malaysia,2.75,2.75,0,2026-11-05,51
+2026-12-01,Mozambique,BDM,Banco de Moçambique,9.25,9.25,0,2026-11-30,57
+2026-12-01,South Africa,SARB,South African Reserve Bank,7.25,7.25,0,2026-11-19,58
+2026-12-01,Sierra Leone,BSL,Bank of Sierra Leone,17.25,17.25,0,2026-10-31,
+2026-12-01,Costa Rica,BCCR,Central Bank of Costa Rica,6.0,6.25,-25,2023-12-21,
+2026-12-01,Jordan,CBJ,Central Bank of Jordan,6.0,6.0,0,2022-11-03,
+2026-12-01,Malawi,RBM,Reserve Bank of Malawi,24.0,26.0,-200,2025-01-30,
+2026-12-01,Bosnia and Herzegovina,CBBH,Central Bank of Bosnia and Herzegovina,4.18,4.52,-34,2026-09-30,
+2026-12-01,Rwanda,BNR,National Bank of Rwanda,9.5,8.75,75,2026-11-26,
+2026-12-01,Sweden,SWESTR,Sveriges Riksbank,2.0,1.75,25,2026-11-04,
+2026-12-01,Uganda,BOU,Bank of Uganda,12.0,12.0,0,2026-11-09,
+2026-12-01,Barbados,CBB,Central Bank Of Barbados,2.0,2.0,0,2026-10-31,
+2026-12-01,Zambia,BOZ,Bank of Zambia,10.75,10.75,0,2026-11-27,
+2026-12-01,Croatia,HNB,Croatian National Bank,2.65,2.65,0,2026-11-30,
+2026-12-01,Guinea Bissau,BCEAO,Central Bank of West African States,5.0,5.0,0,2026-10-31,
+2026-12-01,Suriname,CBVS,Central Bank of Suriname,10.0,10.0,0,2026-10-31,
+2026-12-01,Cape Verde,BCV,Banco de Cabo Verde,2.5,2.5,0,2026-10-31,
+2026-12-01,Ethiopia,NBE,National Bank of Ethiopia,16.0,16.0,0,2026-11-03,
+2026-12-01,Bulgaria,BNB,Bulgarian National Bank,1.81,1.8,1,2025-12-01,
+2026-12-01,Myanmar,CBM,Central Bank of Myanmar,9.0,9.0,0,2026-10-31,
+2026-12-01,Denmark,DN,Danmarks Nationalbank,2.1,2.1,0,2026-10-31,
+2026-12-01,South Korea,BOK,The Bank of Korea,3.25,3.0,25,2026-11-26,
+2026-12-01,Iceland,CBI,Central Bank of Iceland,9.25,9.25,0,2023-11-22,
+2026-12-01,Dominican Republic,BCRD,Central Bank of Dominican Republic,5.75,5.75,0,2025-07-31,
+2026-12-01,Tajikistan,NBT,National Bank of Tajikistan,7.0,8.75,-175,2025-04-30,
+2026-12-01,Bangladesh,BB,Bangladesh Bank,9.5,9.5,0,2026-10-31,
+2026-12-01,Ivory Coast,BCEAO,Central Bank of West African States,5.0,5.0,0,2026-10-31,
+2026-12-01,Nigeria,CBN,Central Bank of Nigeria,23.0,23.0,0,2026-11-24,
+2026-12-01,Argentina,BCRA,Central Bank of Argentina,40.0,50.0,-1000,2024-05-15,
+2026-12-01,Tanzania,BOT,Bank of Tanzania,6.25,6.25,0,2026-10-08,
+2026-12-01,Mauritius,BOM,Bank of Mauritius,5.0,4.75,25,2026-11-11,
+2026-12-01,Ecuador,BCE,Banco Central del Ecuador,6.96,7.03,-7,2026-10-31,
+2026-12-01,Zimbabwe,RBZ,Reserve Bank of Zimbabwe,27.5,130.0,-10250,2024-01-30,
+2026-12-01,Madagascar,BCM,Central Bank of Madagascar,12.5,12.5,0,2026-11-03,
+2026-12-01,Ghana,BOG,Bank of Ghana,11.0,14.0,-300,2026-11-18,
+2026-12-01,Iran,CBI,Central Bank of Iran,23.0,23.0,0,2026-10-31,
+2026-12-01,Oman,CBO,Central Bank of Oman,4.5,4.5,0,2026-10-28,
+2026-12-01,Kyrgyzstan,KYRGYZ,National Bank of the Kyrgyz Republic,12.0,12.0,0,2026-12-01,
+2026-12-01,Macedonia,NBRM,National Bank of the Republic of North Macedonia,4.25,4.25,0,2026-11-03,
+2026-12-01,Singapore,MAS,Monetary Authority of Singapore,1.4,1.46,-6,2026-11-30,
+2026-12-01,Sri Lanka,CBSL,Central Bank of Sri Lanka,9.0,8.75,25,2026-11-20,
+2026-12-01,Vietnam,SBV,The State Bank of Vietnam,4.5,4.5,0,2026-10-31,
+2026-12-01,Lithuania,LB,Bank of Lithuania,2.65,2.65,0,2026-11-30,
+2026-12-01,Venezuela,BCV,Banco Central De Venezuela,58.78,58.86,-8,2026-10-31,
+2026-12-01,Lebanon,ABL,Banque Du Liban,25.0,25.0,0,2026-09-30,
+2026-12-01,Brunei,BDCB,Brunei Darussalam Central Bank,5.5,5.5,0,2026-10-31,
+2026-12-01,Guatemala,CENARI,Banco de Guatemala,5.0,5.0,0,2023-11-29,
+2026-12-01,Haiti,BRH,Banque de la République d'Haiti,17.0,17.0,0,2026-10-31,
+2026-12-01,Nepal,NRB,Nepal Rastra Bank,5.75,5.75,0,2026-10-31,
+2026-12-01,Cameroon,BEAC,Bank of Central African States,4.5,4.5,0,2026-10-31,
+2026-12-01,Congo,BCC,Banque Centrale du Congo,12.5,12.5,0,2026-10-08,
