@@ -1326,6 +1326,17 @@ async def _goldfwd_text(args):
 
 
 HANDLERS["goldfwd"] = _owner_cmd(_goldfwd_text)
+
+
+async def _fed_text(args):
+    """/fed — Fed-policy filter: last rate change, 90-day window, next FOMC, break odds with / against it."""
+    from services import econ_calendar as ec, fed_policy
+    await ec.ensure_loaded()
+    return fed_policy.text()
+
+
+HANDLERS["fed"] = _owner_cmd(_fed_text)
+OWNER_COMMANDS += [("fed", "Fed-policy filter: last change, 90-day window, next FOMC, FX break odds with / against (owner)")]
 OWNER_COMMANDS += [("goldfwd", "Gold forward desk: London breakout (HIGH vol) + yearly dev+3/+4 — forward record (owner)")]
 OWNER_COMMANDS += [("focus", "COT focus bot: trigger zones of the 5 focus markets, open shadow trades, council scoreboard (owner)")]
 OWNER_COMMANDS += [("cot", "COT watch: crowd extremes + yearly box, 10 markets, shadow record (owner)")]

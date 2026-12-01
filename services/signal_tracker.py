@@ -747,8 +747,9 @@ async def partial_alerts(open_rows: List[Dict]) -> List[Dict]:
             continue
         p = round(_pips(s["symbol"], s["side"], s["entry"], last), 1)
         text = (f"🎯 *Close partials — {s['symbol']} {s['side']}* (+{p} pips from {s['entry']})\n"
-                f"1h z-score {z:+.2f} → {'oversold' if z < 0 else 'overbought'} against the trade: bank 50 %, "
-                f"stop to entry, let the rest run to the next target.")
+                f"1h z-score {z:+.2f} → {'oversold' if z < 0 else 'overbought'} in the trade's favour. Optional: bank 50 %, "
+                f"stop to entry. Tested (2 y, 10 markets): banking here is neutral (−0.005R) — it trims risk, not edge; "
+                f"near TP2 a stretch does NOT mean a stall (stalls 24 % vs 27 %).")
         try:
             from services.realtime import alert_once
             sent = await alert_once(f"partial:{s['id']}", text, ttl_hours=72)

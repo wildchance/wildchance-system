@@ -367,6 +367,15 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/fed-policy")
+async def fed_policy_view():
+    """Fed-policy filter for FX level breaks: last change, 90-day window, next decision, odds."""
+    from services import econ_calendar as ec, fed_policy as fp
+    await ec.ensure_loaded()
+    ch = fp.last_change(fp.decisions(), __import__("datetime").date.today())
+    return {"last_change": ch, "text": fp.text()}
+
+
 @router.get("/gold-forward")
 async def gold_forward(notify: bool = False):
     """Gold forward desk: London breakout (HIGH-vol days) + yearly dev+3/+4 retest — forward record, TP cards."""

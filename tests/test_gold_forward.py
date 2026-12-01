@@ -58,3 +58,40 @@ def test_scoreboard_and_forward_flag():
     assert not gf.scoreboard([1.0] * 10)["council_ready"]
     assert gf.scoreboard([2.0, -1.0, 1.0] * 20)["council_ready"]
     assert gf.is_forward({"break_date": "2026-12-05"}) and not gf.is_forward({"break_date": "2026-11-01"})
+
+
+def test_turtle_forward_trend_down_only():
+    st = {"gold_turtle": {"closed": [
+        {"id": "a", "opened": "2026-12-07T16:00", "trend": "DOWN", "side": 1, "entry": 100.0, "stop": 98.0, "exit": 104.0},
+        {"id": "b", "opened": "2026-12-07T16:00", "trend": "UP", "side": 1, "entry": 100.0, "stop": 98.0, "exit": 104.0}]}}
+    f = gf.turtle_forward(st)
+    assert [t["id"] for t in f["closed"]] == ["a"] and f["rs"] == [2.0]
+
+
+def test_trend_tag_uses_only_prior_closes():
+    from services import paper_strats as ps
+    hist = [{"d": D(2026, 9, 1) + dt.timedelta(days=i), "c": 200.0 - i} for i in range(80)]   # falling
+    t = [{"opened": (D(2026, 9, 1) + dt.timedelta(days=79)).isoformat() + "T16:00"}]
+    assert ps.tag_trend(t, hist)[0]["trend"] == "DOWN"
+    assert ps.fkey({"trend": "DOWN"}) == "trend" and ps.fkey({"vol": "HIGH"}) == "vol"
+
+
+def test_gold_silver_breakdown_episode_and_grade():
+    import random
+    rnd = random.Random(7)
+    g, s = [100.0], [20.0]
+    for i in range(1, 140):
+        if i < 90:                                            # moving together, gold trending up
+            r = 0.004 + rnd.gauss(0, 0.004)
+            g.append(g[-1] * (1 + r))
+            s.append(s[-1] * (1 + r + rnd.gauss(0, 0.001)))
+        else:                                                 # decoupled, then gold falls
+            g.append(g[-1] * (1 - 0.004 + rnd.gauss(0, 0.004)))
+            s.append(s[-1] * (1 + rnd.gauss(0, 0.012)))
+    days = [D(2026, 1, 1) + dt.timedelta(days=i) for i in range(140)]
+    gold = [(d, p, p, p, p) for d, p in zip(days, g)]
+    silver = [(d, p, p, p, p) for d, p in zip(days, s)]
+    eps = gf.gs_episodes(gold, silver)
+    assert eps and eps[0]["corr"] < 0.5 and eps[0]["prior_trend"] == 1
+    assert eps[0]["state"] == "closed" and eps[0]["reversed"] is True
+    assert gf.corr20([1.0] * 5, [1.0] * 5) is None
