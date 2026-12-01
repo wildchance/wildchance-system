@@ -59,10 +59,10 @@ def trend(closes: List[float]) -> int:
     return 1 if c > s20 > s60 else -1 if c < s20 < s60 else 0
 
 
-def _trade(s, e, t0, x, t1, why) -> Dict:
+def _trade(s, e, t0, x, t1, why, **extra) -> Dict:
     return {"id": t0.isoformat(), "side": s, "entry": e, "opened": t0.isoformat(), "exit": x,
             "closed": t1.isoformat() if t1 else None, "why": why,
-            "pnl_pct": round(100 * (s * (x - e) / e - COST), 3) if x is not None else None}
+            "pnl_pct": round(100 * (s * (x - e) / e - COST), 3) if x is not None else None, **extra}
 
 
 # ── strategies: bars (NY, completed) → trades (closed ones have exit; an open one has exit None) ──
@@ -85,16 +85,20 @@ def gold_london_bo(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) ->
                 s = 1 if b["c"] > bh else -1 if b["c"] < bl else 0
                 if s:
                     pos = (s, b["c"], b["t"], bl if s > 0 else bh, bh + 2 * r if s > 0 else bl - 2 * r)
+                    mfe = b["c"]
             elif pos:
                 s, e, t0, stp, tgt = pos
-                if (s > 0 and b["l"] <= stp) or (s < 0 and b["h"] >= stp):
-                    out.append(_trade(s, e, t0, stp, b["t"], "stop: other side of the Asian box")); pos = None; break
+                lv = {"stop": stp, "target": tgt}
+                if (s > 0 and b["l"] <= stp) or (s < 0 and b["h"] >= stp):     # stop first (conservative)
+                    out.append(_trade(s, e, t0, stp, b["t"], "stop: other side of the Asian box", mfe=mfe, **lv))
+                    pos = None; break
+                mfe = max(mfe, b["h"]) if s > 0 else min(mfe, b["l"])            # best price before the exit
                 if (s > 0 and b["h"] >= tgt) or (s < 0 and b["l"] <= tgt):
-                    out.append(_trade(s, e, t0, tgt, b["t"], "target +2 box ranges")); pos = None; break
+                    out.append(_trade(s, e, t0, tgt, b["t"], "target +2 box ranges", mfe=mfe, **lv)); pos = None; break
                 if h >= 16:
-                    out.append(_trade(s, e, t0, b["c"], b["t"], "flat 16:00 NY")); pos = None; break
+                    out.append(_trade(s, e, t0, b["c"], b["t"], "flat 16:00 NY", mfe=mfe, **lv)); pos = None; break
         if pos:
-            out.append(_trade(pos[0], pos[1], pos[2], None, None, "open"))
+            out.append(_trade(pos[0], pos[1], pos[2], None, None, "open", mfe=mfe, stop=pos[3], target=pos[4]))
     return out
 
 
@@ -235,6 +239,7 @@ def diff(state: Dict, trades: List[Dict], warmup: bool) -> Tuple[Dict, List[Dict
                 closed[t["id"]] = t
                 events.append({"type": "close", **t})
     new = {"since": since, "carry": sorted(carry & (set(open_ids) | set(closed))), "open_ids": open_ids,
+           "open_trades": [t for t in trades if t["exit"] is None and t["id"] in open_ids],   # live view (mfe)
            "closed": sorted(closed.values(), key=lambda c: c["opened"])[-500:]}
     return new, events
 

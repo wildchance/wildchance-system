@@ -1317,6 +1317,16 @@ async def _focus_text(args):
 
 
 HANDLERS["focus"] = _owner_cmd(_focus_text)
+
+
+async def _goldfwd_text(args):
+    """/goldfwd — gold forward desk: London breakout (HIGH vol) + yearly dev+3/+4, forward record + scoreboard."""
+    from services import gold_forward
+    return (await gold_forward.run())["text"]
+
+
+HANDLERS["goldfwd"] = _owner_cmd(_goldfwd_text)
+OWNER_COMMANDS += [("goldfwd", "Gold forward desk: London breakout (HIGH vol) + yearly dev+3/+4 — forward record (owner)")]
 OWNER_COMMANDS += [("focus", "COT focus bot: trigger zones of the 5 focus markets, open shadow trades, council scoreboard (owner)")]
 OWNER_COMMANDS += [("cot", "COT watch: crowd extremes + yearly box, 10 markets, shadow record (owner)")]
 
