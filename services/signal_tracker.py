@@ -273,8 +273,30 @@ AUDIT = [
      "targets": [2.00680, 2.01211, 2.01576], "ts": "2026-11-29T18:01:00+00:00", "tp": 1, "state": "open"},
     {"symbol": "NZD/USD", "side": "SELL", "entry": 0.54552, "stop": 0.54784,
      "targets": [0.54321, 0.54090, 0.54000], "ts": "2026-11-30T06:00:00+00:00", "tp": 1, "state": "open"},
-    {"symbol": "EUR/CHF", "side": None, "entry": None, "tp": 0, "state": "open"},   # still running, no TP / SL
+    {"symbol": "EUR/CHF", "side": "SELL", "entry": 0.91413, "stop": 0.91815,
+     "targets": [0.91011, 0.90609, 0.90214], "ts": "2026-11-26T01:04:00+00:00", "tp": 0, "state": "open"},
 ]
+
+# EUR/CHF card details arrived after the audit first ran (owner, 1 Dec): add it if it is missing.
+CHF_KEY = "owner-audit-2026-12-01-eurchf"
+
+
+def audit_eurchf(rows: List[Dict], now: Optional[float] = None) -> int:
+    if any(r.get("audit") == CHF_KEY for r in rows):
+        return 0
+    now = now or time.time()
+    a = AUDIT[-1]
+    r = _audit_match(rows, a, set())
+    if r is None or r.get("result") not in ("open",) or not r.get("manual"):
+        if r is None:
+            r = new_signal(a["symbol"], a["side"], a["entry"], a["stop"], a["targets"], "sniper", False,
+                           ts=dt.datetime.fromisoformat(a["ts"]).timestamp(), hold_h=14 * 24)
+            r["added_late"] = True
+            rows.append(r)
+        r.update(filled=True, pending=False, fillcheck=False, fillchecked=True, rescored=True, manual=True,
+                 last_ts=now, pips=None, closed_at=None, result="open", hits=[], stop_now=r["stop"])
+    r["audit"] = CHF_KEY
+    return 1
 
 
 def _audit_match(rows: List[Dict], a: Dict, taken: set) -> Optional[Dict]:
@@ -593,6 +615,7 @@ async def _check() -> Dict:
     dups += force_known(rows)                  # owner overrides: count these signals as filled
     dups += apply_ledger(rows)                 # owner's audited TP hits (hold without price data)
     dups += reconcile(rows)                    # owner's full audited book (source of truth, once)
+    dups += audit_eurchf(rows)                 # EUR/CHF card details (sent after the audit ran)
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:

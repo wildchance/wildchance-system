@@ -53,7 +53,7 @@ def test_missing_records_are_seeded():
     rows = []
     st.reconcile(rows, now=NOW)
     s = st.summarise(rows)
-    assert (s["open"], s["running_tp"], s["wins"], s["losses"], s["tp_hits"]) == (2, 2, 1, 1, 4)  # no EUR/CHF details
+    assert (s["open"], s["running_tp"], s["wins"], s["losses"], s["tp_hits"]) == (3, 2, 1, 1, 4)
     assert "audit-marker" not in st.review_text(rows, 14, NOW)
 
 
@@ -77,3 +77,16 @@ def test_auditor_flags_what_the_ledger_missed():
     assert "beyond TP2" in txt and "EUR/CHF" in txt and "no bars on the last check" in txt
     assert "not on the EA account" in txt
     assert sa.headline(st.summarise(rows)).startswith("3 open (2 past TP1) · 1 W / 2 L")  # incl. old loss
+
+
+def test_eurchf_added_after_the_audit_already_ran():
+    rows = []
+    st.reconcile(rows, now=NOW)                         # the first deploy: no EUR/CHF card yet
+    rows = [r for r in rows if r["symbol"] != "EUR/CHF"]
+    rows.append({"id": "audit-marker", "symbol": "-", "side": "-", "entry": 0, "stop": 0, "targets": [],
+                 "source": "audit", "result": "void", "sent_at": NOW, "hits": [], "audit": st.AUDIT_KEY})
+    assert st.audit_eurchf(rows, now=NOW) == 1 and st.audit_eurchf(rows, now=NOW) == 0
+    chf = [r for r in rows if r["symbol"] == "EUR/CHF"]
+    assert len(chf) == 1 and chf[0]["result"] == "open" and chf[0]["entry"] == 0.91413 and not chf[0]["hits"]
+    s = st.summarise(rows)
+    assert (s["open"], s["running_tp"], s["wins"], s["losses"], s["tp_hits"]) == (3, 2, 1, 1, 4)
