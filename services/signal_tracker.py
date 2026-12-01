@@ -704,15 +704,39 @@ def partial_due(s: Dict, z: Optional[float], last: Optional[float]) -> bool:
     return in_profit and z * sgn >= Z_PARTIAL
 
 
+async def _free_z(symbol: str, window: int = 20) -> Optional[Dict]:
+    """1h z-score from FREE closes (EA bars, then the pool) for a market the hourly scan does not watch
+    (NZD/USD, EUR/NZD, EUR/CHF… were never scanned, so their overbought / oversold alert could not fire)."""
+    try:
+        from intraday.engine import z_at
+        from services import broker_feed
+        from services.intraday_service import _payload_closes
+        from services.price_pool import alt_values
+        sym = symbol if "/" in symbol or len(symbol) != 6 else f"{symbol[:3]}/{symbol[3:]}"
+        for f in (broker_feed.td_values, alt_values):
+            c = _payload_closes(await f(sym, "1h", 60))
+            if c and len(c) > window:
+                return {"z": z_at(c, -1, window), "last_close": c[-1], "ok": True}
+    except Exception:
+        pass
+    return None
+
+
 async def partial_alerts(open_rows: List[Dict]) -> List[Dict]:
+    zs: Dict[str, Dict] = {}
     try:
         from services import intraday_service as isvc
-        if time.time() - isvc.LAST_SCAN.get("t", 0) > 75 * 60:
-            return []
-        zs = {str(b.get("symbol", "")).upper().replace("/", ""): b for b in isvc.LAST_SCAN.get("results") or []
-              if b.get("ok")}
+        if time.time() - isvc.LAST_SCAN.get("t", 0) <= 75 * 60:
+            zs = {str(b.get("symbol", "")).upper().replace("/", ""): b for b in isvc.LAST_SCAN.get("results") or []
+                  if b.get("ok")}
     except Exception:
-        return []
+        zs = {}
+    for s in open_rows:                                  # every open trade gets its overbought / oversold check
+        k = s["symbol"].upper().replace("/", "")
+        if k not in zs and s.get("filled") and not s.get("partial_alerted"):
+            got = await _free_z(s["symbol"])
+            if got:
+                zs[k] = got
     out = []
     for s in open_rows:
         b = zs.get(s["symbol"].upper().replace("/", ""))
