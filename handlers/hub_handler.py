@@ -1234,6 +1234,28 @@ async def _signals_text(args):
     return signal_tracker.review_text(await signal_tracker._load(), days)
 
 
+async def _signal_cmd(args):
+    """/signal add … — add a card that went out but was never tracked; it is replayed from its time."""
+    from services import signal_tracker
+    if not args or args[0].lower() != "add":
+        return signal_tracker.parse_add.__doc__.strip().splitlines()[0]
+    try:
+        kw = signal_tracker.parse_add(args[1:])
+    except ValueError as e:
+        return f"⚠️ {e}"
+    s = await signal_tracker.record(kw.pop("symbol"), kw.pop("side"), kw.pop("entry"), kw.pop("stop"),
+                                    kw.pop("targets"), kw.pop("source"), **kw)
+    if not s:
+        return "Already tracked (same market, side and stop / entry) — nothing added."
+    return (f"➕ Added {s['symbol']} {s['side']} @ {s['entry']:g} SL {s['stop']:g} — replayed from "
+            f"{time.strftime('%d %b %H:%M', time.gmtime(s['sent_at']))} UTC on the next check (≤ 15 min). "
+            f"No late flash cards. See /signals.")
+
+
+HANDLERS["signal"] = _owner_cmd(_signal_cmd)
+OWNER_COMMANDS += [("signal", "Add a missed card: /signal add EURNZD BUY 2.00149 1.99619 2.0068,2.01211,2.01576 2026-11-29T18:01 sniper (owner)")]
+
+
 HANDLERS["signals"] = _owner_cmd(_signals_text)
 OWNER_COMMANDS += [("signals", "Review every tracked signal: fill, targets hit, result, pips · /signals 30 (owner)")]
 
