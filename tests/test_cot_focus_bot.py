@@ -166,4 +166,5 @@ def test_silver_pips_and_pip_value():
     from services import flash_card
     assert pip_size("XAG/USD") == 0.01 and pip_value_per_lot("XAGUSD") == 50.0
     assert flash_card.pips("XAG/USD", "BUY", 42.918, 44.793) == 187.5
+    assert flash_card.caption("XAG/USD", "BUY", 42.918, 44.793) == "✅ XAG/USD BUY +187.5 pips (42.918 → 44.793)"
     assert pip_size("XAU/USD") == 0.1 and pip_value_per_lot("XAU/USD") == 10.0          # gold unchanged
