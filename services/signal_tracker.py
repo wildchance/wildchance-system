@@ -67,6 +67,25 @@ def new_signal(symbol: str, side: str, entry: float, stop: float, targets: List[
             "hold_h": float(hold_h or HOLD_H.get(source, EXPIRE_H))}
 
 
+def realised_pips(s: Dict, close: Optional[float]) -> float:
+    """Equal slice per target: a hit slice pays its target's pips, the rest pays the close
+    (breakeven after TP1 = 0). NZD/USD TP1 then BE = TP1 pips ÷ 3, not 0."""
+    tps = s.get("targets") or []
+    n = max(1, len(tps))
+    hit = {h["tp"] for h in s.get("hits") or []}
+    banked = sum(_pips(s["symbol"], s["side"], s["entry"], t) for i, t in enumerate(tps) if i + 1 in hit)
+    rest = (n - len(hit)) * (_pips(s["symbol"], s["side"], s["entry"], close) if close is not None else 0.0)
+    return round((banked + rest) / n, 1)
+
+
+def banked_pips(s: Dict) -> float:
+    """What the hit targets of a still-open signal have banked so far."""
+    tps = s.get("targets") or []
+    hit = {h["tp"] for h in s.get("hits") or []}
+    n = max(1, len(tps))
+    return round(sum(_pips(s["symbol"], s["side"], s["entry"], t) for i, t in enumerate(tps) if i + 1 in hit) / n, 1)
+
+
 def same_trade(r: Dict, s: Dict, tol: float = 0.0015) -> bool:
     """An OPEN record for the same market + side whose stop is the same level (± 0.15 %) is the same
     trade — a next-day re-send with a nudged entry (NZD/USD 0.54552 → 0.54511, stop 0.54784) included."""
@@ -102,6 +121,74 @@ def rescore(rows: List[Dict], now: Optional[float] = None, days: float = 14) -> 
         r.update(rescored=True, old_result=r["result"], old_pips=r["pips"], result="open", pips=None,
                  closed_at=None, hits=[], stop_now=r["stop"], last_ts=r["sent_at"] - 300)
         r.setdefault("hold_h", 14 * 24)
+        n += 1
+    return n
+
+
+def parse_add(args: List[str]) -> Dict:
+    """/signal add EUR/NZD BUY 2.00149 1.99619 2.00680,2.01211,2.01576 2026-11-29T18:01 [sniper]
+    → kwargs for record(); time is UTC; raises ValueError with a usage hint."""
+    usage = ("usage: /signal add SYMBOL BUY|SELL ENTRY STOP TP1,TP2,TP3 YYYY-MM-DDTHH:MM(UTC) [engine]")
+    if len(args) < 6:
+        raise ValueError(usage)
+    sym, side = args[0].upper(), args[1].upper()
+    if side not in ("BUY", "SELL"):
+        raise ValueError(usage)
+    entry, stop = float(args[2]), float(args[3])
+    tps = [float(x) for x in args[4].split(",") if x]
+    t = dt.datetime.fromisoformat(args[5])
+    t = t.replace(tzinfo=dt.timezone.utc) if t.tzinfo is None else t
+    if (stop - entry) * (1 if side == "BUY" else -1) >= 0 or not tps:
+        raise ValueError("the stop must be on the losing side of the entry, with at least one target")
+    return {"symbol": sym if "/" in sym or len(sym) != 6 else f"{sym[:3]}/{sym[3:]}", "side": side, "entry": entry,
+            "stop": stop, "targets": tps, "source": (args[6] if len(args) > 6 else "manual"), "ts": t.timestamp(),
+            "hold_h": 14 * 24}
+
+
+def refill(rows: List[Dict]) -> int:
+    """Open records written before real-fill tracking assumed a fill at send time (NZD/USD sell
+    limit 0.54552, never filled on the account). Replay each once with the fill rule."""
+    n = 0
+    for r in rows:
+        if r.get("result") != "open" or r.get("fillchecked") or r.get("pending") or "hold_h" in r:
+            continue                                   # newer records decided the fill when they were recorded
+        r.update(fillchecked=True, fillcheck=True, hits=[], stop_now=r["stop"], last_ts=r["sent_at"] - 300,
+                 rescored=True)
+        r.setdefault("carded", [])                     # TP cards already posted are never re-posted
+        n += 1
+    return n
+
+
+# Sniper cards that went out but were never recorded (owner's proof, 1 Dec 2026). Added once.
+SEED = [{"seed": "eurnzd-2026-11-29", "symbol": "EUR/NZD", "side": "BUY", "entry": 2.00149, "stop": 1.99619,
+         "targets": [2.00680, 2.01211, 2.01576], "source": "sniper", "ts": "2026-11-29T18:01:00+00:00"}]
+
+
+def seed_missing(rows: List[Dict]) -> int:
+    n = 0
+    for sd in SEED:
+        if any(r.get("seed") == sd["seed"] for r in rows):
+            continue
+        ts = dt.datetime.fromisoformat(sd["ts"]).timestamp()
+        s = new_signal(sd["symbol"], sd["side"], sd["entry"], sd["stop"], sd["targets"], sd["source"], False,
+                       ts=ts, hold_h=14 * 24)
+        s.update(seed=sd["seed"], fillcheck=True, rescored=True, added_late=True, carded=[1, 2, 3])
+        rows.append(s)
+        n += 1
+    return n
+
+
+def repip(rows: List[Dict]) -> int:
+    """Closed wins whose TP1 slice was never counted (closed at breakeven, booked 0 pips) get their
+    realised pips. Once per record."""
+    n = 0
+    for r in rows:
+        if r.get("repipped") or r.get("result") != "win" or not r.get("hits") or r.get("pips") not in (0, 0.0):
+            continue
+        if len(r["hits"]) >= len(r.get("targets") or []):
+            continue                                   # all targets hit: already full pips
+        r["pips"] = realised_pips(r, r["entry"])
+        r["repipped"] = True
         n += 1
     return n
 
@@ -156,8 +243,19 @@ async def _last_price(symbol: str) -> Optional[float]:
 
 async def record(symbol: str, side: str, entry: float, stop: float, targets: List[float], source: str,
                  pending: Optional[bool] = None, votes: Optional[Dict] = None, hold_h: Optional[float] = None,
-                 price: Optional[float] = None) -> Optional[Dict]:
+                 price: Optional[float] = None, ts: Optional[float] = None) -> Optional[Dict]:
     try:
+        if ts is not None:                     # a missed card added later: replay from its send time
+            s = new_signal(symbol, side, entry, stop, targets, source, False, ts=ts, votes=votes, hold_h=hold_h)
+            s.update(fillcheck=True, rescored=True, added_late=True)
+            rows = await _load()
+            if any(same_trade(r, s) or (r["symbol"] == s["symbol"] and r["side"] == s["side"]
+                                         and abs(r["entry"] - s["entry"]) <= 0.0005 * s["entry"]
+                                         and abs(r["sent_at"] - s["sent_at"]) < 86400) for r in rows):
+                return None                    # already tracked
+            rows.append(s)
+            await _save(rows)
+            return s
         if pending is None:                    # limit entries away from price wait for a real fill
             pending = is_limit(side, entry, stop, price if price is not None else await _last_price(symbol))
         s = new_signal(symbol, side, entry, stop, targets, source, pending, votes=votes, hold_h=hold_h)
@@ -203,6 +301,9 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
     for b in bars:
         if b["ts"] < s.get("last_ts", s["sent_at"] - 300) or s["result"] != "open":
             continue
+        if s.pop("fillcheck", False):                  # price when the card went out → limit or market fill?
+            s["pending"] = is_limit(s["side"], s["entry"], s["stop"], b["open"])
+            s["filled"] = not s["pending"]
         s["last_ts"] = b["ts"] + 1
         hi, lo = b["high"], b["low"]
         if not s["filled"]:
@@ -218,7 +319,7 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
                 s["result"], close = "win", s["stop_now"]              # TP1 banked, rest at entry
             else:
                 s["result"], close = "loss", s["stop"]
-            s["pips"] = round(_pips(s["symbol"], s["side"], s["entry"], close), 1)
+            s["pips"] = realised_pips(s, close)
             s["closed_at"] = b["ts"]
             events.append({"kind": "closed", "result": s["result"]})
             break
@@ -283,6 +384,9 @@ async def _check() -> Dict:
     rows = await _load()
     dups = dedupe(rows)
     dups += rescore(rows)                      # one-off: undo the old 72 h cut on recent sniper swings
+    dups += repip(rows)                        # one-off: TP1-then-BE wins booked at 0 pips → banked share
+    dups += refill(rows)                       # one-off: open records from before real-fill tracking
+    dups += seed_missing(rows)                 # one-off: cards that were sent but never recorded
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
@@ -399,6 +503,10 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
             left = hold_hours(r) - (now - r["sent_at"]) / 3600
             state += f" · {left / 24:.1f} d left"
         hits = ",".join(f"TP{h['tp']}" for h in r.get("hits") or [])
+        if r["result"] == "open" and r.get("hits"):
+            hits += f" (banked {banked_pips(r):+} pips)"
+        if r.get("rescored"):
+            state += f" · re-scored (was {r.get('old_result')} {r.get('old_pips')})"
         lines.append(f"{icon.get(r['result'], '•')} {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
                      f"· {state}" + (f" · {hits}" if hits else "")
                      + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}")
@@ -418,6 +526,8 @@ def summarise(rows: List[Dict]) -> Dict:
         b["pips"] = round(b["pips"] + (r["pips"] or 0), 1)
     return {"signals": len(rows), "open": sum(1 for r in rows if r["result"] == "open"),
             "unfilled": sum(1 for r in rows if r["result"] == "unfilled"),
+            "running_tp": sum(1 for r in rows if r["result"] == "open" and r.get("hits")),
+            "banked_open_pips": round(sum(banked_pips(r) for r in rows if r["result"] == "open" and r.get("hits")), 1),
             "closed": len(done), "wins": len(w), "losses": len(l_), "breakeven": len(be),
             "win_rate_pct": round(100 * len(w) / decided, 1) if decided else None,
             "pips": round(sum(r["pips"] or 0 for r in done), 1), "by_source": by_src}
