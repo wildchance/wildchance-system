@@ -367,6 +367,13 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/cot-focus")
+async def cot_focus(notify: bool = False):
+    """COT focus bot: the 5 focus markets' trigger zones, primed setups, open shadow trades, promotion scoreboard."""
+    from services import cot_focus_bot as fb
+    return await fb.run(notify=notify)
+
+
 @router.get("/cot-watch")
 async def cot_watch(notify: bool = False):
     """COT extremes + yearly CBDR box: weekly state of the 10 COT markets, shadow events and grades."""

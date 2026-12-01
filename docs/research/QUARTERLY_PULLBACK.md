@@ -45,3 +45,22 @@
   - graded −1R if any daily bar touches the stop, else at the 8-week close.
   - The record is kept in R as well as %.
 - **Still shadow, no money.** Promotion needs about 60 graded forward events with a positive mean R, and focus 5 vs other 5 judged on forward data only.
+
+---
+
+## COT focus bot (Dec 2026)
+`services/cot_focus_bot.py`. Runs every 4 h on weekdays; also `/focus` and `/ops/cot-focus`.
+
+- **Watches the focus 5:** USD/JPY, USOIL, USD/CAD, NZD/USD and XAG/USD.
+- **Trigger zones, in the pair's own prices:** for each COT side, where price must be (beyond the yearly box), plus the stop a trade would get now (quarterly box + 1 ATR).
+- **States:**
+  - **idle**: nothing near a trigger.
+  - **primed**: COT within 10 points of an extreme AND price in or within 0.5 ATR of the matching zone. Friday's report could fire an event; the owner is told once.
+  - **at extreme**: already there. A new event needs the index to leave the extreme and come back.
+  - **in trade**: an open shadow trade.
+- **Open shadow trades:**
+  - checked daily against the stop; a touch is graded −1R at once;
+  - +1R / +2R / +3R reached and "8 weeks up" are each reported once.
+- **Council scoreboard:** promotion needs **≥ 60 graded focus events, mean R > 0 and t ≥ 2**, on the forward record only.
+  - Until then the trade stays out of the council and the EA.
+  - At that point a council seat is *proposed for review*, never switched on automatically.
