@@ -95,6 +95,20 @@ function upcoming(d) {
   const rows = d.upcoming.map(r => `<tr><td>${esc(r.next_date)}</td><td>${esc(r.country)}</td><td class="muted">${esc(r.bank)}</td><td class="num">${pct(r.rate)}</td><td><span class="tag">${r.tier}</span></td></tr>`).join("");
   return tile("Next decisions", `<table><tr><th>date</th><th>country</th><th>bank</th><th class="num">now</th><th>tier</th></tr>${rows}</table>`);
 }
+function cotWatch(d) {
+  const w = d.cot_watch || {}, ms = (w.state || {}).markets || [], s = w.summary || {};
+  const rows = ms.map(m => {
+    const tag = m.event ? '<span class="up">🎯 new event</span>' : m.combo ? '<span class="up">combo</span>' : m.extreme ? '<span class="warn">extreme</span>' : '<span class="muted">—</span>';
+    const bp = m.box_pair || m.box;
+    const pos = bp ? `<td class="num ${bp.pos <= 0 || bp.pos >= 1 ? "warn" : ""}">${bp.pos.toFixed(2)}</td>` : '<td class="num muted">—</td>';
+    return `<tr><td>${esc(m.market)}</td><td class="num">${m.index == null ? "—" : m.index.toFixed(0)}</td>${pos}<td>${esc(m.trade || "")}</td><td>${tag}</td><td class="muted">${esc(m.history || "")}</td></tr>`;
+  }).join("");
+  const opens = (w.book || []).filter(b => b.status === "open").map(b => `<tr><td colspan="6">⏳ ${esc(b.side)} ${esc(b.symbol)} @ ${b.entry} since ${esc(b.entry_date)} · graded ${esc(b.exit_due)}</td></tr>`).join("");
+  return tile("COT watch — crowd extreme + outside the yearly box, 8 weeks (shadow)",
+    rows ? `<table><tr><th>market</th><th class="num">COT idx</th><th class="num">box pos</th><th>fade trade</th><th>state</th><th>20-yr history</th></tr>${rows}${opens}</table>
+            <div class="note">Record: ${s.events ?? 0} events · ${s.closed ?? 0} graded${s.hit_pct != null ? ` · hit ${s.hit_pct}% · avg ${s.avg_ret_pct}%` : ""} · review at ${s.review_at ?? 60}. Box pos = the traded pair in its yearly box: ≤ 0 below, ≥ 1 above. Shadow only — not a signal.</div>`
+         : '<span class="muted">first weekly run on Saturday 01:15 UTC — or send /cot</span>');
+}
 function cot(d) {
   const ix = v => v == null ? '<td class="num muted">—</td>' : `<td class="num ${v >= 90 ? "up" : v <= 10 ? "down" : ""}">${v}</td>`;
   const rows = (d.cot || []).map(c => `<tr><td>${esc(c.name)}</td><td class="num ${cls(c.spec_net)}">${c.spec_net?.toLocaleString() ?? "—"}</td><td class="num ${cls(c.spec_wow)}">${sg(c.spec_wow)}</td>${ix(c.spec_index)}${ix(c.lev_index)}${ix(c.comm_index)}<td class="warn">${esc(c.flag)}</td></tr>`).join("");
@@ -132,7 +146,7 @@ async function load() {
     ALL = d.rows;
     document.getElementById("asof").textContent = `table as of ${d.asof} · ${d.counts.banks} central banks · Fed ${pct(d.usd_rate)}`;
     strip(d);
-    document.getElementById("grid").innerHTML = [emCarry(d), emStrong(d), upcoming(d), moves(d), cot(d), fullTable(), calendar()].join("");
+    document.getElementById("grid").innerHTML = [emCarry(d), emStrong(d), upcoming(d), moves(d), cotWatch(d), cot(d), fullTable(), calendar()].join("");
     document.getElementById("q").oninput = e => { filt.q = e.target.value; renderTable(); };
     document.getElementById("tier").onchange = e => { filt.tier = e.target.value; renderTable(); };
     renderTable();

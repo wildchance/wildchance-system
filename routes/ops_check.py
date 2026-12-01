@@ -367,6 +367,13 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/cot-watch")
+async def cot_watch(notify: bool = False):
+    """COT extremes + yearly CBDR box: weekly state of the 10 COT markets, shadow events and grades."""
+    from services import cot_watch as cw
+    return await cw.run(notify=notify)
+
+
 @router.get("/signal-audit")
 async def signal_audit(notify: bool = False):
     """Signal auditor: the ledger vs live prices and the EA account — what is off, right now."""

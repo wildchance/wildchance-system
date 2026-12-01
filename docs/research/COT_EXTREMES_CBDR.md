@@ -114,3 +114,17 @@ The median extension is **0.47 Monday ranges** on each side. A target 1 Monday r
 - **No Monday-range COT rule.**
 - **Use the reach table for planning targets.** Beyond Monday's extreme, 0.5 range ≈ a coin flip, 1 range ≈ 1 in 3, 2 ranges ≈ 1 in 7. Runners past 2 Monday ranges are rare inside one week.
 - **Keep shadow-tracking backtest 1's lead:** COT extreme + outside the yearly box, 8-week hold.
+
+---
+
+## Live tracking: COT watch (Dec 2026)
+`services/cot_watch.py`; runs Sat 01:15 UTC; also `/cot` and `/ops/cot-watch`; shown as a tile on `/terminal/rates`.
+
+- **Markets:** EUR/USD, GBP/USD, USD/JPY, USD/CHF, USD/CAD, AUD/USD, NZD/USD, XAU/USD, XAG/USD, USOIL.
+- **COT data:** weekly from the CFTC public API (legacy, non-commercial; free, no key). It matches the owner's history file exactly for 9 markets.
+  - Crude uses NYMEX WTI (067651). The owner's file holds a different crude series, so the crude index differs from the backtest.
+  - If the API is down, the tracker falls back to the owner's file.
+- **Event:** the first week the crowd enters a 3-year extreme AND the traded pair is outside its yearly box on the contrarian side.
+  - The event is recorded at that day's close and graded after 8 weeks.
+  - The owner gets a message on each event and each grade. Nothing reaches the council or the EA.
+- **Review:** at ~60 graded events, or once the live record's pooled t passes 3.

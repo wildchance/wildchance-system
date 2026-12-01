@@ -455,14 +455,76 @@ async def dukascopy_daily(symbol: str) -> List[Bar]:
     return bars
 
 
-DAILY_SOURCES = {"stooq": stooq_daily, "tiingo": tiingo_daily, "binance": binance_daily,
-                 "twelvedata": twelvedata_daily, "yahoo": yahoo_daily, "dukascopy": dukascopy_daily}
+async def broker_daily(symbol: str) -> List[Bar]:
+    """MT5 D1 bars the EA pushed — the broker's own prices (exactly what the account trades)."""
+    try:
+        from database.db import AsyncSessionLocal
+        from services import broker_feed
+        if not broker_feed.BROKER_FEED_ENABLED:
+            return []
+        async with AsyncSessionLocal() as db:
+            rows = await broker_feed.recent(db, symbol, "D1", 6000)
+    except Exception:
+        return []
+    out = []
+    for r in reversed(rows):
+        ts = r.ts if isinstance(r.ts, dt.datetime) else None
+        if ts is not None:
+            out.append((ts.date(), float(r.open), float(r.high), float(r.low), float(r.close)))
+    return out
+
+
+# Federal Reserve H.10 noon rates (FRED, no key): daily FX closes back to 1971. Close-only bars.
+FRED_FX = {"EURUSD": ("DEXUSEU", False), "GBPUSD": ("DEXUSUK", False), "AUDUSD": ("DEXUSAL", False),
+           "NZDUSD": ("DEXUSNZ", False), "USDJPY": ("DEXJPUS", False), "USDCHF": ("DEXSZUS", False),
+           "USDCAD": ("DEXCAUS", False), "USDCNH": ("DEXCHUS", False), "USDMXN": ("DEXMXUS", False),
+           "USDSEK": ("DEXSDUS", False), "USDNOK": ("DEXNOUS", False), "USDZAR": ("DEXSFUS", False),
+           "USDSGD": ("DEXSIUS", False), "USDINR": ("DEXINUS", False), "USDBRL": ("DEXBZUS", False)}
+
+
+def parse_fred(text: str) -> List[Bar]:
+    """fredgraph.csv: DATE,SERIES (missing = '.') → close-only daily bars."""
+    out = []
+    for row in list(csv.reader(io.StringIO(text or "")))[1:]:
+        if len(row) < 2:
+            continue
+        try:
+            d, v = dt.date.fromisoformat(row[0]), float(row[1])
+        except ValueError:
+            continue
+        out.append((d, v, v, v, v))
+    return out
+
+
+async def fred_daily(symbol: str) -> List[Bar]:
+    ser = FRED_FX.get(_s(symbol))
+    if not ser:
+        return []
+    hit = _cached(f"fred:{ser[0]}", 12 * 3600)
+    if hit is not None:
+        return hit
+    text = await _get("fred", "https://fred.stlouisfed.org/graph/fredgraph.csv", {"id": ser[0]},
+                      as_json=False, timeout=15)
+    bars = parse_fred(text) if text else []
+    if bars:
+        _cache[f"fred:{ser[0]}"] = (time.time(), bars)
+    return bars
+
+
+# Stooq and Dukascopy refuse Render's servers; they stay available but are off unless enabled.
+LEGACY_DAILY = str(config("DAILY_LEGACY_SOURCES", default="false")).strip().lower() in ("1", "true", "yes", "on")
+DAILY_SOURCES = {"broker": broker_daily, "tiingo": tiingo_daily, "binance": binance_daily,
+                 "yahoo": yahoo_daily, "fred": fred_daily, "twelvedata": twelvedata_daily}
+if LEGACY_DAILY:
+    DAILY_SOURCES.update({"stooq": stooq_daily, "dukascopy": dukascopy_daily})
 
 
 async def daily_chain(symbol: str, min_bars: int = 200) -> Tuple[List[Bar], Optional[str]]:
     """Long daily history from the healthiest free source that has the symbol."""
     await ensure_loaded()
-    names = [n for n in ranked(list(DAILY_SOURCES)) if n != "binance" or is_crypto(symbol)]
+    ohlc = [n for n in DAILY_SOURCES if n != "fred"]
+    names = [n for n in ranked(ohlc) if n != "binance" or is_crypto(symbol)]
+    names += ["fred"] if "fred" in DAILY_SOURCES else []     # close-only: last resort, never preferred
     best: Tuple[List[Bar], Optional[str]] = ([], None)
     try:
         for name in names:
