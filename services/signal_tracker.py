@@ -44,8 +44,18 @@ async def _save(rows: List[Dict]) -> None:
     await data_store.put(KEY, rows[-KEEP:])
 
 
+# How long a signal may stay open before it is marked to market. Sniper records written before
+# v196 carry no window → the 14-day swing window, so a week-long swing (EUR/NZD) is not cut at 72 h.
+HOLD_H = {"sniper": 14 * 24.0, "z-setup": 48.0, "asia-london": 24.0}
+
+
+def hold_hours(s: Dict) -> float:
+    return float(s.get("hold_h") or HOLD_H.get(str(s.get("source", "")).split("+")[0], EXPIRE_H))
+
+
 def new_signal(symbol: str, side: str, entry: float, stop: float, targets: List[float], source: str,
-               pending: bool = False, ts: Optional[float] = None, votes: Optional[Dict] = None) -> Dict:
+               pending: bool = False, ts: Optional[float] = None, votes: Optional[Dict] = None,
+               hold_h: Optional[float] = None) -> Dict:
     side = "BUY" if str(side).upper() in ("BUY", "LONG") else "SELL"
     tps = [float(t) for t in targets if t is not None]
     sgn = 1 if side == "BUY" else -1
@@ -53,7 +63,8 @@ def new_signal(symbol: str, side: str, entry: float, stop: float, targets: List[
     return {"id": uuid.uuid4().hex[:10], "symbol": symbol.upper(), "side": side, "entry": float(entry),
             "stop": float(stop), "targets": tps, "source": source, "pending": bool(pending),
             "filled": not pending, "sent_at": ts if ts is not None else time.time(), "hits": [], "result": "open",
-            "stop_now": float(stop), "closed_at": None, "pips": None, "votes": dict(votes or {})}
+            "stop_now": float(stop), "closed_at": None, "pips": None, "votes": dict(votes or {}),
+            "hold_h": float(hold_h or HOLD_H.get(source, EXPIRE_H))}
 
 
 def same_trade(r: Dict, s: Dict, tol: float = 0.0015) -> bool:
@@ -87,10 +98,43 @@ def dedupe(rows: List[Dict]) -> int:
     return n
 
 
-async def record(symbol: str, side: str, entry: float, stop: float, targets: List[float], source: str,
-                 pending: bool = False, votes: Optional[Dict] = None) -> Optional[Dict]:
+def is_limit(side: str, entry: float, stop: float, price: Optional[float], frac: float = 0.1) -> bool:
+    """Entry BETTER than the live price by more than ``frac`` × risk = a limit order still waiting
+    (a sell above price / a buy below price) — not a fill."""
+    if not price:
+        return False
+    risk = abs(entry - stop)
+    sgn = 1 if str(side).upper() in ("BUY", "LONG") else -1
+    return risk > 0 and sgn * (price - entry) > frac * risk
+
+
+async def _last_price(symbol: str) -> Optional[float]:
+    """Live price from free sources only (EA M15 bars, then the free pool) — never TwelveData."""
+    sym = symbol if "/" in symbol or len(symbol) != 6 else f"{symbol[:3]}/{symbol[3:]}"
     try:
-        s = new_signal(symbol, side, entry, stop, targets, source, pending, votes=votes)
+        from services import broker_feed
+        d = await broker_feed.td_values(sym, "15min", 2)
+        if d and d.get("values"):
+            return float(max(d["values"], key=lambda v: str(v["datetime"]))["close"])
+    except Exception:
+        pass
+    try:
+        from services.price_pool import alt_values
+        d = await alt_values(sym, "15min", 2)
+        if d and d.get("values"):
+            return float(max(d["values"], key=lambda v: str(v["datetime"]))["close"])
+    except Exception:
+        pass
+    return None
+
+
+async def record(symbol: str, side: str, entry: float, stop: float, targets: List[float], source: str,
+                 pending: Optional[bool] = None, votes: Optional[Dict] = None, hold_h: Optional[float] = None,
+                 price: Optional[float] = None) -> Optional[Dict]:
+    try:
+        if pending is None:                    # limit entries away from price wait for a real fill
+            pending = is_limit(side, entry, stop, price if price is not None else await _last_price(symbol))
+        s = new_signal(symbol, side, entry, stop, targets, source, pending, votes=votes, hold_h=hold_h)
         if not s["targets"] or (s["stop"] - s["entry"]) * (1 if s["side"] == "BUY" else -1) >= 0:
             return None
         rows = await _load()
@@ -168,11 +212,14 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
             events.append({"kind": "closed", "result": "win"})
             break
     now = now or time.time()
-    if s["result"] == "open" and now - s["sent_at"] > EXPIRE_H * 3600:
+    if s["result"] == "open" and now - s["sent_at"] > hold_hours(s) * 3600:
         last = bars[-1]["close"] if bars else s["entry"]
         p = _pips(s["symbol"], s["side"], s["entry"], last) if s["filled"] else 0.0
-        s["result"] = "win" if s["hits"] else ("breakeven" if abs(p) <= BE_PIPS or not s["filled"]
-                                                else "win" if p > 0 else "loss")
+        if not s["filled"]:
+            s["result"] = "unfilled"                                    # the limit never traded: not a trade
+        else:
+            s["result"] = "win" if s["hits"] else ("breakeven" if abs(p) <= BE_PIPS
+                                                    else "win" if p > 0 else "loss")
         s["pips"], s["closed_at"] = round(p, 1), now
         events.append({"kind": "expired", "result": s["result"]})
     return events
@@ -291,6 +338,30 @@ async def partial_alerts(open_rows: List[Dict]) -> List[Dict]:
     return out
 
 
+def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -> str:
+    """/signals — every tracked signal of the last ``days``: fill state, targets hit, result, pips."""
+    now = now or time.time()
+    recent = sorted([r for r in rows if r.get("sent_at", 0) >= now - days * 86400],
+                    key=lambda r: r["sent_at"])
+    s = summarise([r for r in rows if r.get("sent_at", 0) >= now - days * 86400])
+    lines = [f"📋 Signals, last {days} days: {len(recent)} · open {s['open']} · W {s['wins']} / L {s['losses']} / "
+             f"BE {s['breakeven']} · unfilled {s['unfilled']} · {s['pips']:+} pips"
+             + (f" · win rate {s['win_rate_pct']}%" if s.get("win_rate_pct") is not None else "")]
+    icon = {"open": "🟡", "win": "✅", "loss": "❌", "breakeven": "➖", "unfilled": "⌛", "duplicate": "♊"}
+    for r in recent[-25:]:
+        when = time.strftime("%d %b %H:%M", time.gmtime(r["sent_at"]))
+        state = r["result"]
+        if state == "open":
+            state = "open · " + ("filled" if r.get("filled") else "⏳ limit not filled")
+            left = hold_hours(r) - (now - r["sent_at"]) / 3600
+            state += f" · {left / 24:.1f} d left"
+        hits = ",".join(f"TP{h['tp']}" for h in r.get("hits") or [])
+        lines.append(f"{icon.get(r['result'], '•')} {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
+                     f"· {state}" + (f" · {hits}" if hits else "")
+                     + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}")
+    return "\n".join(lines)
+
+
 def summarise(rows: List[Dict]) -> Dict:
     done = [r for r in rows if r["result"] in ("win", "loss", "breakeven")]
     w = [r for r in done if r["result"] == "win"]
@@ -303,6 +374,7 @@ def summarise(rows: List[Dict]) -> Dict:
         b[r["result"]] += 1
         b["pips"] = round(b["pips"] + (r["pips"] or 0), 1)
     return {"signals": len(rows), "open": sum(1 for r in rows if r["result"] == "open"),
+            "unfilled": sum(1 for r in rows if r["result"] == "unfilled"),
             "closed": len(done), "wins": len(w), "losses": len(l_), "breakeven": len(be),
             "win_rate_pct": round(100 * len(w) / decided, 1) if decided else None,
             "pips": round(sum(r["pips"] or 0 for r in done), 1), "by_source": by_src}
