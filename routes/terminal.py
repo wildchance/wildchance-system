@@ -280,6 +280,11 @@ async def build() -> dict:
                      for r in eb.get("rows", [])],
             "surprise_index": eb.get("surprise_index"), "updated": eb.get("updated")}
     m = macro_cached()
+    try:
+        from services import live_trades
+        live = await _safe(live_trades.view(), {}) or {}
+    except Exception:
+        live = {}
     from services import errors as _errs
     health = _errs.summary()
     return {"health": health, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -288,7 +293,7 @@ async def build() -> dict:
             "exposure": fx.net_exposure(open_rows), "exposure_cap": fx.EXPOSURE_MAX,
             "open_signals": [{k: r.get(k) for k in ("symbol", "side", "entry", "stop", "targets", "source", "hits",
                                                     "sent_at")} for r in open_rows][-20:],
-            "signal_stats": stk.summarise(rows), "regimes": regimes, "walls": walls,
+            "signal_stats": stk.summarise(rows), "regimes": regimes, "walls": walls, "live_trades": live,
             "calendar": [{k: e.get(k) for k in ("time_utc", "ccy", "title", "forecast", "previous", "blocks")}
                          for e in ec.upcoming(3, high_only=True)][:12],
             "positioning": positioning, "backtests": backtests, "edge": edge,

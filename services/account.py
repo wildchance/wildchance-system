@@ -102,6 +102,6 @@ async def status() -> Dict:
     peaks, _ = await data_store.get(PEAK_KEY)
     eq = float(snap.get("equity") or 0)
     peak = max(float((peaks or {}).get(str(snap.get("login") or "default")) or 0), eq)
-    g = guard(eq, peak, int(snap.get("open_positions") or 0))
+    g = guard(eq, peak, int(snap.get("all_positions") or snap.get("open_positions") or 0))   # manual trades count too
     return {"live": True, "balance": float(snap.get("balance") or 0), "equity": eq, "peak": round(peak, 2),
             "risk_usd": risk_usd(eq, g["risk_pct"]), **g}

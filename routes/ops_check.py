@@ -359,6 +359,14 @@ async def errors_digest(notify: bool = False):
 
 
 
+@router.get("/trades")
+async def live_trades_view():
+    """Real positions + pending orders (EA v4.72 push), matched to their signals, progress in R."""
+    from services import live_trades
+    v = await live_trades.view()
+    return {**v, "text": live_trades.text(v)}
+
+
 @router.get("/ea-watchdog")
 async def ea_watchdog(notify: bool = False):
     """Is MT5 talking? Alerts once when it goes silent in market hours, and when it is back."""

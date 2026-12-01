@@ -1221,6 +1221,16 @@ async def _radar_text(args):
     return lr.text(await lr.summary())
 
 
+async def _trades_text(args):
+    """/trades — the real positions + pending orders on the account, progress in R vs the signal."""
+    from services import live_trades
+    return live_trades.text(await live_trades.view())
+
+
+HANDLERS["trades"] = _owner_cmd(_trades_text)
+OWNER_COMMANDS += [("trades", "Real open trades + pending orders (EA push): R now, targets hit, stop distance (owner)")]
+
+
 HANDLERS["radar"] = _owner_cmd(_radar_text)
 OWNER_COMMANDS += [("radar", "Level radar: fresh vs mitigated dealer walls + yearly zones (owner)")]
 
