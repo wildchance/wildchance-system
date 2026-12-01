@@ -62,3 +62,13 @@ def _calendar_backoff_reset(monkeypatch):
     """A simulated ForexFactory 429 starts a 15-min back-off; never let it leak into the next test."""
     from wildchance import wildchance_scraper as wc
     monkeypatch.setattr(wc, "_cal_block", {"until": 0.0})
+
+
+@pytest.fixture(autouse=True)
+def _terminal_build_cache_reset():
+    from routes import terminal
+    terminal._build_cache.clear()
+    terminal._build_lock = None                    # a Lock binds to one event loop; tests make many
+    yield
+    terminal._build_cache.clear()
+    terminal._build_lock = None
