@@ -95,6 +95,11 @@ def card(symbol: str, z: Dict, bar: Dict, desk: Optional[Dict]) -> str:
         r = (desk.get("seats") or {}).get("researcher")
         if r and r.get("risk"):
             lines.append(f"   risk: {r['risk']}")
+    try:
+        from services import fed_policy
+        lines += fed_policy.card_lines(symbol)            # FX: how breaks fare against / with the Fed (lead)
+    except Exception:
+        pass
     lines.append("Context, not an entry — wait for the trigger + council GO. Overlay: /terminal/yearly")
     return "\n".join(lines)
 

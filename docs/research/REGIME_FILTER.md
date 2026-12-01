@@ -57,3 +57,13 @@ CBDR card for the anchors still alive.
    - hold: to Dec of the following year, longs only;
    - TP1 / TP2 = the next two levels, as report marks.
    - **Dry run on real prices:** both 2025 setups filled (4,086 / 4,568), ran through both TP levels, then the 2025–26 drop stopped them at −1R. Holding with a fixed stop gives the whole run back on a full reversal. This happened before the forward start, so it is not counted. It is worth weighing when the forward record is reviewed.
+
+### Added to the gold forward desk (2 Dec 2026)
+- **3) Turtle soup, trend DOWN only.**
+  - The paper `gold_turtle` trades now carry their stop and a `trend` tag: close vs SMA20 vs SMA60, from closes before the entry day.
+  - The paper filter accepts `trend` as well as `vol`.
+  - Forward R, closed-trade cards.
+- **4) Gold / silver 20-day correlation breakdown:** episode watch, graded after 20 sessions. Unconfirmed: per episode it was 36 %, not 74 %.
+- **Fed-policy filter** (`services/fed_policy.py`, `/fed`, `/ops/fed-policy`): shown on every FX yearly-zone card.
+  - A break against a Fed change of the last 90 days reached the next level 27 % of the time, vs 55 % in calm policy (lead).
+  - Today: the 16 Sep hike is active until 15 Dec, so the 9 Dec FOMC matters.

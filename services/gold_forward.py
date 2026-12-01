@@ -54,6 +54,62 @@ def london_forward(paper_state: Dict) -> Dict:
     return {"closed": closed, "open": opens, "rs": [r for r in (london_r(t) for t in closed) if r is not None]}
 
 
+# ── 3. Gold weekly turtle soup, trend DOWN only (paper `gold_turtle`, docs/research/REGIME_FILTER.md) ──
+# Mon–Wed daily bar sweeps LAST week's low (high) and closes back inside → long (short) · stop: that bar's
+# extreme · exit Friday close. Gold daily trend DOWN (close < SMA20 < SMA60) at entry: 40 · PF 2.10 (2020–26),
+# t 1.76 → too thin; forward-tracked.
+def turtle_forward(paper_state: Dict) -> Dict:
+    st = paper_state.get("gold_turtle") or {}
+    fwd = lambda t: t.get("trend") == "DOWN" and t["opened"][:10] >= FORWARD_START and t.get("stop") is not None  # noqa: E731
+    closed = [t for t in st.get("closed") or [] if fwd(t)]
+    opens = [t for t in st.get("open_trades") or [] if fwd(t)]
+    return {"closed": closed, "open": opens, "rs": [r for r in (london_r(t) for t in closed) if r is not None]}
+
+
+# ── 4. Gold / silver 20-day correlation breakdown (docs/research/GOLD_SILVER_DIVERGENCE.md) ────────
+# 20-day daily-return correlation < 0.5 → gold's 20-day trend reversed over the next 20 days 74 % of the time
+# in the research (23 OVERLAPPING samples, base 48 %). Counted per independent EPISODE (this replay, Yahoo
+# daily 2006–2026) it is 5 of 14 = 36 % — the lead does not survive. Tracked forward anyway (cheap), labelled.
+CORR_BREAK, CORR_RESET, CORR_N = 0.5, 0.6, 20
+
+
+def corr20(g: List[float], s: List[float]) -> Optional[float]:
+    if len(g) < CORR_N + 1 or len(s) < CORR_N + 1:
+        return None
+    rg = [g[i] / g[i - 1] - 1 for i in range(len(g) - CORR_N, len(g))]
+    rs = [s[i] / s[i - 1] - 1 for i in range(len(s) - CORR_N, len(s))]
+    mg, ms = sum(rg) / CORR_N, sum(rs) / CORR_N
+    cov = sum((a - mg) * (b - ms) for a, b in zip(rg, rs))
+    vg, vs = sum((a - mg) ** 2 for a in rg), sum((b - ms) ** 2 for b in rs)
+    return round(cov / math.sqrt(vg * vs), 3) if vg and vs else None
+
+
+def gs_episodes(gold: List[tuple], silver: List[tuple]) -> List[Dict]:
+    """Replay: an episode starts when the 20-day correlation drops below 0.5 (after being ≥ 0.6); it records
+    gold's prior 20-day trend and is graded 20 sessions later: REVERSED if gold's next 20-day move is the
+    opposite sign."""
+    sd = {b[0]: b[4] for b in silver}
+    rows = [(b[0], b[4], sd[b[0]]) for b in gold if b[0] in sd]
+    out, armed = [], True
+    for i in range(CORR_N * 2, len(rows)):
+        c = corr20([x[1] for x in rows[:i + 1]], [x[2] for x in rows[:i + 1]])
+        if c is None:
+            continue
+        if armed and c < CORR_BREAK:
+            prior = rows[i][1] - rows[i - CORR_N][1]
+            ep = {"date": rows[i][0].isoformat(), "corr": c, "gold": rows[i][1], "prior_trend": 1 if prior > 0 else -1,
+                  "state": "open", "grade_after": CORR_N}
+            if i + CORR_N < len(rows):
+                nxt = rows[i + CORR_N][1] - rows[i][1]
+                ep.update(state="closed", reversed=(nxt > 0) != (prior > 0), gold_after=rows[i + CORR_N][1],
+                          graded=rows[i + CORR_N][0].isoformat())
+            out.append(ep)
+            armed = False
+        elif c >= CORR_RESET:
+            armed = True
+    return out
+
+
 # ── 2. Gold yearly dev+3 / dev+4 ─────────────────────────────────────────────────────────────────
 def q1_box(bars: List[tuple], year: int) -> Optional[Dict]:
     q1 = [b for b in bars if b[0].year == year and b[0].month <= 3]
@@ -168,20 +224,39 @@ def text(rep: Dict) -> str:
                          + "/".join(f"{p:,.0f}" for p in t["tps"]) + hits
                          + (f" · {t.get('r', t.get('r_now', 0)):+}R" if ("r" in t or "r_now" in t) else "")
                          + (f" · {t['how']}" if t.get("how") else f" · holds to {t['end']}") + tag)
+    st3, gs = rep.get("score_turtle") or scoreboard([]), rep.get("gs") or {}
+    lines.append(f"3) Turtle soup, trend DOWN: {st3['status']}" + (f" · {st3['win_pct']}% win" if st3["graded"] else ""))
+    for t in (rep.get("turtle") or {}).get("open", []):
+        lines.append(f"   ⏳ {'LONG' if t['side'] > 0 else 'SHORT'} @ {t['entry']:,.2f} · stop {t['stop']:,.2f} · exit Friday close")
+    if gs:
+        rec = gs.get("record") or {}
+        lines.append(f"4) Gold/silver correlation breakdown: 20-day corr {gs.get('corr')} "
+                     + ("⚠️ BREAKDOWN (< 0.5)" if (gs.get("corr") is not None and gs["corr"] < CORR_BREAK) else "(normal)")
+                     + f" · forward episodes {rec.get('n', 0)}"
+                     + (f", reversed {rec['reversed_pct']}%" if rec.get("n") else "")
+                     + " · history: 74 % overlapping samples, but 5/14 = 36 % per episode (base 48 %) — unconfirmed")
+        if gs.get("open"):
+            e = gs["open"]
+            lines.append(f"   ⏳ episode {e['date']}: gold {e['gold']:,.2f}, prior 20-day trend "
+                         f"{'UP' if e['prior_trend'] > 0 else 'DOWN'} → watching for a reversal by ~{CORR_N} sessions")
     lines.append("Cards for TP hits go to your private chat only. Nothing reaches the council or the EA.")
     return "\n".join(lines)
 
 
 async def _gold_daily(n: int = 700) -> List[tuple]:
+    return await _daily("XAU/USD", n)
+
+
+async def _daily(symbol: str, n: int) -> List[tuple]:
     from services import broker_feed
     from services.price_pool import alt_values
     for f in (broker_feed.td_values, alt_values):
         try:
-            d = await f("XAU/USD", "1day", n)
+            d = await f(symbol, "1day", n)
         except Exception:
             d = None
         vals = sorted((d or {}).get("values") or [], key=lambda v: str(v["datetime"]))
-        if len(vals) > 300:
+        if len(vals) > min(300, n - 20):
             return [(dt.date.fromisoformat(str(v["datetime"])[:10]), float(v["open"]), float(v["high"]),
                      float(v["low"]), float(v["close"])) for v in vals]
     return []
@@ -195,6 +270,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     claimed = set(st.get("claimed") or [])
     paper, _ = await data_store.get(paper_strats.KEY)
     lo = london_forward(dict(paper or {}))
+    tu = turtle_forward(dict(paper or {}))
     bars = await _gold_daily()
     yr = yearly_trades(bars, today) if bars else []
     news, cards = [], []
@@ -233,14 +309,40 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
         if t["state"] == "closed" and is_forward(t) and t["key"] not in [h["key"] for h in hist]:
             hist.append({"key": t["key"], "r": t["r"]})
     yr_rs = [h["r"] for h in hist]
+    for t in tu["closed"]:
+        if claim(f"tur:{t['id']}:closed"):
+            news.append(f"📏 Gold turtle (trend DOWN) {'LONG' if t['side'] > 0 else 'SHORT'} closed {london_r(t):+}R — {t['why']}")
+            if (london_r(t) or 0) >= 1:
+                cards.append(("XAU/USD", "BUY" if t["side"] > 0 else "SELL", t["entry"], t["exit"],
+                              f"🥇 Gold turtle soup (shadow) — closed {london_r(t):+}R"))
+    gs = {}
+    silver = await _daily("XAG/USD", 200)
+    if bars and silver:
+        eps = [e for e in gs_episodes(bars[-200:], silver) if e["date"] >= FORWARD_START]
+        sd = {b[0]: b[4] for b in silver}
+        both = [(b[4], sd[b[0]]) for b in bars if b[0] in sd]
+        gs = {"corr": corr20([x[0] for x in both], [x[1] for x in both]),
+              "open": next((e for e in eps if e["state"] == "open"), None)}
+        closed_eps = [e for e in eps if e["state"] == "closed"]
+        gs["record"] = {"n": len(closed_eps), "reversed_pct": round(100 * sum(e["reversed"] for e in closed_eps)
+                                                                     / len(closed_eps)) if closed_eps else None}
+        for e in eps:
+            if claim(f"gs:{e['date']}:start"):
+                news.append(f"⚠️ Gold/silver 20-day correlation broke down ({e['corr']}) on {e['date']} (gold trend "
+                            f"{'UP' if e['prior_trend'] > 0 else 'DOWN'}). History is mixed: 74 % reversals in overlapping "
+                            f"samples, only 5/14 = 36 % per episode (base 48 %). Unconfirmed — tracked, not a signal.")
+            if e["state"] == "closed" and claim(f"gs:{e['date']}:graded"):
+                news.append(f"📏 Gold/silver episode {e['date']}: gold trend {'REVERSED' if e['reversed'] else 'continued'} "
+                            f"({e['gold']:,.2f} → {e['gold_after']:,.2f})")
     st.update(claimed=sorted(claimed), yearly_closed=hist, t=time.time())
     await data_store.put(KEY, st)
     rep = {"asof": today.isoformat(), "london": lo, "yearly": yr, "score_london": scoreboard(lo["rs"]),
-           "score_yearly": scoreboard(yr_rs), "news": news}
+           "score_yearly": scoreboard(yr_rs), "turtle": tu, "score_turtle": scoreboard(tu["rs"]), "gs": gs,
+           "news": news}
     rep["text"] = text(rep)
     if notify and news:
         from services.owner_notify import send
-        await send("🥇 *Gold forward desk*\n" + "\n".join(news) + "\nShadow only — /gold for the board.")
+        await send("🥇 *Gold forward desk*\n" + "\n".join(news) + "\nShadow only — /goldfwd for the board.")
     if notify and cards:
         from services.flash_card import send_owner_card
         for sym, side, op, cl, note in cards:

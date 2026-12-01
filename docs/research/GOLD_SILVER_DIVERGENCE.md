@@ -30,3 +30,10 @@ every 5 days) — the breakdown cell is ~10 independent episodes. A lead to watc
 ## 3. Gold/silver ratio z-score (1 y) → gold's next 20 days
 No monotonic relation (z < −2: +2.1 %, −2…−1: −0.7 %, +1…+2: +1.3 %, > +2: +1.1 %; all +0.8 %).
 The ratio stays a pairs tool (services/gold_silver_pairs), not a gold direction signal.
+
+## Episode-level recheck (2 Dec 2026)
+The 74 % reversal rate came from overlapping 20-day windows sampled every 5 days.
+
+**Counted once per independent breakdown episode:** the correlation falls below 0.5 after being ≥ 0.6, and gold's next 20 sessions are graded. Yahoo daily 2006–2026: **14 episodes, 5 reversed (36 %)**, below the 48 % base. **The lead does not survive.**
+
+It is still tracked forward on the gold forward desk (cheap). It is labelled "unconfirmed", and every alert quotes both numbers.

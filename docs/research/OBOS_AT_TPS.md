@@ -21,3 +21,25 @@ RSI-14 (≤ 30 / ≥ 70) flagged the same trades, usually even earlier.
    - As **confluence** it was right: the stretch preceded the stall, and price never made TP2.
 3. **No rule change without a test.** "Bank at the z-flag" vs "bank at TP1 and tighten when z ≥ 2 near TP2" is a testable choice. Four live trades are anecdotes.
    - Pre-registered next test: on the full signal history, after TP1, does a z ≥ 2 stretch within 0.5R of TP2 predict a stall (TP2 missed) more often than no stretch?
+
+---
+
+## Test result: does an overbought / oversold reading near TP2 predict a stall? (2 Dec 2026)
+`scripts/obos_tp2_stall_check.py` (pre-registered).
+
+**Replica of the sniper geometry.** The live signal history is in production, so the test uses a replica:
+- 10 markets (9 FX pairs + gold), Yahoo 1h, Dec 2024 → Dec 2026;
+- a long and a short every day at 08:00 UTC;
+- R = 2.5 × hourly ATR(24); TP1 = 1R → stop to breakeven, TP2 = 2R, max 72 h.
+
+**The moment tested:** the first hour price is within 0.5R of TP2 after TP1. 2,474 such trades; **overall only 25 % stalled**.
+
+| reading at that moment | stalled when stretched | stalled when not | z | bank there vs hold |
+|---|---|---|---|---|
+| A: 1h z-score ≥ 2 in favour (the live alert) | 24 % (n 1,613) | 27 % (n 861) | −1.6 | −0.003R |
+| B: RSI-14 ≥ 70 / ≤ 30 | 24 % (n 1,678) | 28 % (n 796) | −1.7 | −0.014R |
+| C: the live rule, bank ½ at the FIRST z ≥ 2 in profit (paired) | — | — | — | **−0.005R** (t −1.0); better 22 %, worse 46 % |
+
+**Answer: no.** A stretch near TP2 does not predict a stall. If anything it is momentum: stretched trades stall slightly *less*. Banking at the flag is neutral: it trims risk, not edge. Once a trade is within 0.5R of TP2 it reaches TP2 three times in four. **Hold to TP2.**
+
+The "close partials" alert stays as optional risk control. Its message now quotes these numbers instead of implying an edge.

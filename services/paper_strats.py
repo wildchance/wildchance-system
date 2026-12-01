@@ -125,12 +125,12 @@ def gold_turtle(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) -> Li
             res = None
             for j in [x for x in cur if x > i]:
                 if (s > 0 and D[j]["l"] <= stp) or (s < 0 and D[j]["h"] >= stp):
-                    res = _trade(s, e, t0, stp, d[D[j]["d"]][-1]["t"], "stop: the sweep bar's extreme"); break
+                    res = _trade(s, e, t0, stp, d[D[j]["d"]][-1]["t"], "stop: the sweep bar's extreme", stop=stp); break
             if res is None:
                 last = D[cur[-1]]
                 done = last["d"].weekday() >= 4
                 res = _trade(s, e, t0, last["c"] if done else None, d[last["d"]][-1]["t"] if done else None,
-                             "Friday close" if done else "open")
+                             "Friday close" if done else "open", stop=stp)
             out.append(res)
             break
     return out
@@ -188,11 +188,34 @@ STRATS: Dict[str, Dict] = {
                        "daily_n": 300},
     "gold_turtle": {"fn": gold_turtle, "symbol": "XAUUSD", "title": "Gold weekly turtle soup",
                     "backtest": "27 · 52 % · +0.79 % · PF 2.45",
-                    "oos": "Aug 2020–Apr 2025: 111 · 32 % · −0.02 % · PF 0.97"},
+                    "oos": "Aug 2020–Apr 2025: 111 · 32 % · −0.02 % · PF 0.97",
+                    # regime lead (docs/research/REGIME_FILTER.md): gold daily trend DOWN (close < SMA20 < SMA60)
+                    # → 40 · PF 2.10 (2020–26), positive before and after Apr 2025; t 1.76 → shadow-tracked only
+                    "filter": {"trend": "DOWN", "note": "2020–26: 40 · PF 2.10 (lead, too thin)"}, "daily_n": 120},
     "btc_monday_bo": {"fn": btc_monday_bo, "symbol": "BTCUSD", "title": "BTC Monday range breakout (trend)",
                       "backtest": "18 · 83 % · +1.98 % · PF 3.87 (TP Sunday CBDR +2 SD)",
                       "oos": "Aug 2020–Oct 2025: 104 · 47 % · −0.83 % · PF 0.64"},
 }
+
+
+def tag_trend(trades: List[Dict], daily_hist: List[Dict]) -> List[Dict]:
+    """Gold daily trend on each trade's entry day from closes strictly BEFORE that day:
+    UP = close > SMA20 > SMA60 · DOWN = close < SMA20 < SMA60 · else FLAT."""
+    days = sorted(daily_hist, key=lambda x: x["d"])
+    for t in trades:
+        d = dt.date.fromisoformat(t["opened"][:10])
+        c = [x["c"] for x in days if x["d"] < d]
+        if len(c) < 60:
+            t["trend"] = None
+            continue
+        m20, m60 = sum(c[-20:]) / 20, sum(c[-60:]) / 60
+        t["trend"] = "UP" if c[-1] > m20 > m60 else "DOWN" if c[-1] < m20 < m60 else "FLAT"
+    return trades
+
+
+def fkey(f: Dict) -> str:
+    """The regime key a strategy's shadow filter uses ('vol' or 'trend')."""
+    return "vol" if "vol" in f else "trend"
 
 
 def tag_vol(trades: List[Dict], daily_hist: List[Dict]) -> List[Dict]:
@@ -261,7 +284,7 @@ async def run(notify: bool = True) -> Dict:
         daily_hist = [{"d": dt.date.fromisoformat(x["d"]), "c": x["close"]} for x in hist]
         trades = cfg["fn"](bars, daily_hist)
         if cfg.get("filter"):
-            tag_vol(trades, daily_hist)
+            (tag_vol if fkey(cfg["filter"]) == "vol" else tag_trend)(trades, daily_hist)
         if warmup:                                     # mark what exists; card nothing, ledger empty
             st = {"since": dt.datetime.now(NY).isoformat(),
                   "carry": [t["id"] for t in trades if t["exit"] is None]}
@@ -283,9 +306,10 @@ def card(cfg: Dict, e: Dict, allst: Dict) -> str:
         return (f"🧪 Paper strategy · {cfg['title']}\n{'🔺' if e['side'] > 0 else '🔻'} {side} @ {e['entry']:,.2f}\n"
                 f"Backtest (1 y): {cfg['backtest']} — paper until ~30 trades"
                 + (f"\n⚠️ Earlier years: {cfg['oos']} — the edge may belong to this regime only" if cfg.get("oos") else "")
-                + (f"\n🧭 Vol regime {e.get('vol') or '?'} — "
-                   + ("inside" if e.get("vol") == cfg["filter"]["vol"] else "outside")
-                   + f" the {cfg['filter']['vol']}-vol lead ({cfg['filter']['note']})" if cfg.get("filter") else ""))
+                + (f"\n🧭 {fkey(cfg['filter'])} regime {e.get(fkey(cfg['filter'])) or '?'} — "
+                   + ("inside" if e.get(fkey(cfg["filter"])) == cfg["filter"][fkey(cfg["filter"])] else "outside")
+                   + f" the {cfg['filter'][fkey(cfg['filter'])]}-{fkey(cfg['filter'])} lead ({cfg['filter']['note']})"
+                   if cfg.get("filter") else ""))
     return (f"🧪 Paper strategy · {cfg['title']}\nclosed {side} {e['entry']:,.2f} → {e['exit']:,.2f} = "
             f"{e['pnl_pct']:+.2f}% ({e['why']})")
 
@@ -301,8 +325,9 @@ def text(allst: Dict) -> str:
                      + (f" · ⚠️ {cfg['oos']}" if cfg.get("oos") else ""))
         f = cfg.get("filter")
         if f:
-            sub = record([c for c in st.get("closed") or [] if c.get("vol") == f["vol"]])
-            lines.append(f"   ↳ {f['vol']}-vol only (shadow): " + (
+            k = fkey(f)
+            sub = record([c for c in st.get("closed") or [] if c.get(k) == f[k]])
+            lines.append(f"   ↳ {f[k]}-{k} only (shadow): " + (
                 f"{sub['n']} closed · {sub['win_pct']}% win · PF {sub['pf']}" if sub.get("n") else "no closed trades yet")
                 + f" · backtest {f['note']}")
     return "\n".join(lines)
