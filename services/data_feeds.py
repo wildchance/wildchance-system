@@ -54,6 +54,15 @@ def record(source: str, ok: bool, ms: float = 0.0, err: str = "") -> None:
         h["ms"] = round(0.7 * h["ms"] + 0.3 * ms, 1) if h["ms"] else round(ms, 1)
     else:
         h["last_err"] = err[:160]
+        h["last_fail"] = time.time()
+
+
+def failing_now(sources: Dict[str, Dict], now: Optional[float] = None, within_h: float = 26) -> List[str]:
+    """Sources that are failing NOW: poor recent score AND a failure in the last ``within_h`` hours.
+    A rarely-called source keeps its old score — its error from days ago (already fixed) is not news."""
+    now = now or time.time()
+    return sorted(s for s, h in sources.items()
+                  if h.get("score", 1) < 0.5 and (h.get("last_fail") or 0) >= now - within_h * 3600)
 
 
 _persist = {"loaded": False, "saved_at": 0.0}
@@ -297,7 +306,7 @@ async def stooq_daily(symbol: str) -> List[Bar]:
     hit = _cached(f"stooq:{code}", 12 * 3600)
     if hit is not None:
         return hit
-    text = await _get("stooq", "https://stooq.com/q/d/l/", {"s": code, "i": "d"}, as_json=False)
+    text = await _get("stooq", "https://stooq.com/q/d/l/", {"s": code, "i": "d"}, as_json=False, timeout=8)
     bars = parse_ohlc_csv(text) if text else []
     if bars:
         _cache[f"stooq:{code}"] = (time.time(), bars)

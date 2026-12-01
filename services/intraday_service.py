@@ -72,12 +72,19 @@ async def scan(symbols: Optional[List[str]] = None,
                outputsize: int = 60) -> List[dict]:
     """Scan each watched instrument's recent 1h closes for a z-score breach."""
     symbols = symbols or DEFAULT_WATCH
+    import asyncio
+    insts = [i for i in (get_instrument(s) for s in symbols) if i is not None]
+    sem = asyncio.Semaphore(4)                      # free sources side by side (one after another took > 120 s)
+
+    async def fetch(ins):
+        async with sem:
+            try:
+                return await _closes(ins, interval, outputsize)
+            except Exception:
+                return None, None
+    fetched = await asyncio.gather(*[fetch(i) for i in insts])
     results: List[dict] = []
-    for sym in symbols:
-        ins = get_instrument(sym)
-        if ins is None:
-            continue
-        closes, source = await _closes(ins, interval, outputsize)
+    for ins, (closes, source) in zip(insts, fetched):
         if not closes:
             results.append({"symbol": ins.symbol, "ok": False, "reason": "no data"})
             continue

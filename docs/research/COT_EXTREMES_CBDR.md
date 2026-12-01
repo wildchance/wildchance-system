@@ -62,3 +62,55 @@ These are states, not first-week events, and the rule is unproven. Treat them as
   python -I scripts/cot_extremes_fetch.py DIR
   python -I scripts/cot_extremes_backtest.py . DIR
   ```
+
+---
+
+# Backtest 2: the Monday range after each COT release (Dec 2026)
+
+**Question.** After each COT release, the following Monday's high–low is the week's box (1 unit = Monday's range). How far does Tuesday–Friday run beyond it? Does a COT extreme, alone or with the yearly CBDR box, tell us which side runs further?
+
+**Answer.** No. A COT extreme does not change which side of the Monday range the week extends. A breakout of Monday's range, traded either way, loses slightly after the conservative daily-bar rule. The useful result is the **distribution of weekly reach**, which sets realistic weekly targets.
+
+## Method
+`scripts/cot_monday_range_backtest.py`
+- **Data:** 10 markets, 2006–2026, 9,278 weeks; 1,653 of them in a COT extreme.
+- **Excluded weeks:**
+  - weeks where Monday was a holiday;
+  - weeks where Monday's range was under 30 % of the prior 20-day average range (bad or flat bars).
+- **Signal:** fade speculators at an index extreme of 10/90 over 3 years.
+- **Box filter:** price outside the yearly Q1 body box on the signal side.
+- **Breakout trade:**
+  - enter on the break of Monday's extreme;
+  - stop at the other side of Monday's range (1R);
+  - target +1 or +2 Monday ranges beyond the break, otherwise exit at Friday's close;
+  - a day that touches both the stop and the target counts as a loss.
+
+## How far the week runs beyond Monday (all weeks)
+| Beyond Monday's high (or low) by… | 0.5 range | 1 range | 2 ranges |
+|---|---|---|---|
+| share of weeks, up side | 49 % | 33 % | 15 % |
+| share of weeks, down side | 48 % | 32 % | 14 % |
+
+The median extension is **0.47 Monday ranges** on each side. A target 1 Monday range beyond the break is reached about one week in three; 2 ranges about one in seven.
+
+## Does COT (± the yearly box) pick the side?
+| Weeks | n | reach ≥1 with the signal | reach ≥1 against | breakout 1R: avg R (t) | breakout 2R: avg R (t) |
+|---|---|---|---|---|---|
+| baseline (up side) | 9,278 | 33 % | 32 % | −0.055 (−4.9) | −0.020 (−1.5) |
+| COT extreme, fade side | 1,653 | 35 % | 31 % | −0.068 (−2.6) | −0.027 (−0.8) |
+| COT extreme, crowd side | 1,653 | 31 % | 35 % | −0.086 (−3.2) | −0.037 (−1.1) |
+| **COT extreme + outside yearly box, fade side** | 1,008 | 35 % | 32 % | −0.057 (−1.7) | −0.037 (−0.9) |
+| same, 2006–2017 / 2018–2026 | 564 / 444 | 35 % / 35 % | 31 % / 33 % | −0.09 / −0.02 | −0.06 / −0.01 |
+
+- **The fade side reaches 1 range about 35 % of the time vs 31 % against.** That is a small tilt, consistent with backtest 1, but **not enough to pay for a Monday breakout**.
+- **No breakout version makes money.** The daily-bar rule (both hit = loss) costs about 0.05R, so a true intraday test could be close to break-even. It would still not be an edge.
+- **Per market:**
+  - EUR (−0.25R) and gold (−0.32R at 2R) lose.
+  - CHF (+0.18R, 50 trades) and NZD (+0.08R) are slightly positive.
+  - Nothing is significant.
+- **Silver is excluded as a data problem.** Its Monday breakout makes money **both long and short every week** (t 3.8 / 2.8), which is impossible for a real edge. Yahoo's silver futures have hundreds of flat Monday bars and contract-roll gaps. Silver needs spot data (EA XAGUSD bars) before any test.
+
+## Decision
+- **No Monday-range COT rule.**
+- **Use the reach table for planning targets.** Beyond Monday's extreme, 0.5 range ≈ a coin flip, 1 range ≈ 1 in 3, 2 ranges ≈ 1 in 7. Runners past 2 Monday ranges are rare inside one week.
+- **Keep shadow-tracking backtest 1's lead:** COT extreme + outside the yearly box, 8-week hold.
