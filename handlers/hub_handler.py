@@ -1227,6 +1227,17 @@ async def _trades_text(args):
     return live_trades.text(await live_trades.view())
 
 
+async def _signals_text(args):
+    """/signals — review every tracked signal (last 14 days, or /signals 30)."""
+    from services import signal_tracker
+    days = int(args[0]) if args and args[0].isdigit() else 14
+    return signal_tracker.review_text(await signal_tracker._load(), days)
+
+
+HANDLERS["signals"] = _owner_cmd(_signals_text)
+OWNER_COMMANDS += [("signals", "Review every tracked signal: fill, targets hit, result, pips · /signals 30 (owner)")]
+
+
 HANDLERS["trades"] = _owner_cmd(_trades_text)
 OWNER_COMMANDS += [("trades", "Real open trades + pending orders (EA push): R now, targets hit, stop distance (owner)")]
 

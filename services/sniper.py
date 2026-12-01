@@ -569,8 +569,9 @@ async def scan(symbols: Optional[List[str]] = None, notify: bool = False) -> Dic
                         await _record(sym, row)
                         sent.append(sym)
                         from services import signal_tracker
+                        hold = {"swing": 14 * 24, "position": 30 * 24}.get(row.get("trade_type"), 72)
                         await signal_tracker.record(sym, side, row["entry"], row["stop"],
-                                                    [t["price"] for t in row["targets"]], "sniper")
+                                                    [t["price"] for t in row["targets"]], "sniper", hold_h=hold)
         except Exception as e:
             from services import errors
             errors.swallow(f"sniper.scan {sym}", e)
