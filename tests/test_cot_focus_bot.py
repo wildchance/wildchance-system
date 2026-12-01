@@ -56,3 +56,43 @@ def test_scoreboard_promotion_rule():
     sb = fb.scoreboard(book)
     assert sb["graded"] == 60 and sb["mean_r"] == 0.46 and sb["council_ready"]   # EUR (not focus) ignored
     assert set(cw.FOCUS) == {"JPY", "CL", "CAD", "NZD", "XAG"}
+
+
+def test_live_only_stop_touch_is_graded_at_the_stop(monkeypatch):
+    import asyncio
+    from services import data_store, signal_tracker
+    store = {cw.KEY_BOOK: [{"key": "NZD:x", "market": "NZD", "symbol": "NZD/USD", "side": "BUY", "entry": 0.545,
+                            "stop": 0.535, "risk": 0.01, "status": "open", "entry_date": "2026-11-26",
+                            "exit_due": "2027-01-21"}]}
+
+    async def get(k):
+        return store.get(k), None
+
+    async def put(k, v):
+        store[k] = v
+
+    async def bars(sym):
+        return _bars(0.56, 0.60, 0.540)                       # daily bars never reached 0.535
+
+    async def live(sym):
+        return 0.5340 if sym == "NZD/USD" else None           # …but the live price is through the stop
+
+    async def cached():
+        return {"state": {"markets": []}, "book": store[cw.KEY_BOOK]}
+
+    async def hist(m):
+        return []
+    monkeypatch.setattr(data_store, "get", get)
+    monkeypatch.setattr(data_store, "put", put)
+    monkeypatch.setattr(cw, "_bars", bars)
+    monkeypatch.setattr(cw, "cached", cached)
+    monkeypatch.setattr(cw, "history", hist)
+    monkeypatch.setattr(signal_tracker, "_last_price", live)
+    loop = asyncio.new_event_loop()
+    try:
+        rep = loop.run_until_complete(fb.run(today=dt.date(2026, 12, 2)))
+    finally:
+        loop.close()
+    g = store[cw.KEY_BOOK][0]
+    assert g["status"] == "closed" and g["r"] == -1.0 and g["exit_how"].startswith("stopped")
+    assert any("stopped" in n for n in rep["news"])
