@@ -82,6 +82,7 @@ function trackers(d) {
      <div class="muted" style="margin-top:6px">None of these trackers trade: nothing reaches the council or the EA; TP cards and under-review ladders go to your private chat only.</div>`, true);
 }
 function fomc(d) { return tile("Pre-FOMC brief" + (d.fomc && d.fomc.today ? " — DECISION TODAY" : ""), `<pre>${esc((d.fomc || {}).text || "building…")}</pre>`, true); }
+function odds(d) { return tile("Prediction markets — Kalshi + Polymarket (sentiment)", `<pre>${esc((d.odds || {}).text || "loading…")}</pre>`); }
 function cot(d) {
   const ms = (d.cot || {}).markets || [];
   const rows = ms.map(m => `<tr><td>${esc(m.market)}</td><td>${m.index == null ? "—" : m.index.toFixed(0)}</td><td>${(m.box_pair || m.box) ? (m.box_pair || m.box).pos.toFixed(2) : "—"}</td><td>${esc(m.trade || "")}</td><td class="${m.event ? "up" : m.combo ? "up" : m.extreme ? "warn" : "muted"}">${m.event ? "🎯 event" : m.combo ? "combo" : m.extreme ? "extreme" : "—"}</td></tr>`).join("");
@@ -105,7 +106,7 @@ async function load() {
     if (!r.ok) throw new Error(r.status === 401 ? "private desk — open /terminal/vip?token=YOUR_OPS_TOKEN once" : "HTTP " + r.status);
     const d = await r.json();
     document.getElementById("asof").textContent = "as of " + d.as_of.replace("T", " ").slice(0, 16) + " UTC · refreshes every 5 min";
-    document.getElementById("grid").innerHTML = [ladders(d), trackers(d), fomc(d), signals(d), cot(d), gold(d), checklist(d)].join("");
+    document.getElementById("grid").innerHTML = [ladders(d), trackers(d), fomc(d), odds(d), signals(d), cot(d), gold(d), checklist(d)].join("");
   } catch (e) {
     document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
   }

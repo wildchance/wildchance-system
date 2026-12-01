@@ -93,7 +93,7 @@ def test_vip_page_public_shell_private_data():
     from routes import terminal
     html = open(terminal._VIP_PAGE, encoding="utf-8").read()
     assert "WILDCHANCE VIP DESK" in html and "/terminal/vip/data" in html
-    assert [t["cmd"] for t in terminal.TRACKERS] == ["/cot", "/focus", "/goldfwd", "/fed", "/audit", "/fomc"]
+    assert [t["cmd"] for t in terminal.TRACKERS] == ["/cot", "/focus", "/goldfwd", "/fed", "/audit", "/fomc", "/odds"]
 
 
 def test_ladder_command_uses_the_tracked_signal_and_the_same_key(monkeypatch):
