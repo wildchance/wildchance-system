@@ -67,6 +67,25 @@ def new_signal(symbol: str, side: str, entry: float, stop: float, targets: List[
             "hold_h": float(hold_h or HOLD_H.get(source, EXPIRE_H))}
 
 
+def realised_pips(s: Dict, close: Optional[float]) -> float:
+    """Equal slice per target: a hit slice pays its target's pips, the rest pays the close
+    (breakeven after TP1 = 0). NZD/USD TP1 then BE = TP1 pips ÷ 3, not 0."""
+    tps = s.get("targets") or []
+    n = max(1, len(tps))
+    hit = {h["tp"] for h in s.get("hits") or []}
+    banked = sum(_pips(s["symbol"], s["side"], s["entry"], t) for i, t in enumerate(tps) if i + 1 in hit)
+    rest = (n - len(hit)) * (_pips(s["symbol"], s["side"], s["entry"], close) if close is not None else 0.0)
+    return round((banked + rest) / n, 1)
+
+
+def banked_pips(s: Dict) -> float:
+    """What the hit targets of a still-open signal have banked so far."""
+    tps = s.get("targets") or []
+    hit = {h["tp"] for h in s.get("hits") or []}
+    n = max(1, len(tps))
+    return round(sum(_pips(s["symbol"], s["side"], s["entry"], t) for i, t in enumerate(tps) if i + 1 in hit) / n, 1)
+
+
 def same_trade(r: Dict, s: Dict, tol: float = 0.0015) -> bool:
     """An OPEN record for the same market + side whose stop is the same level (± 0.15 %) is the same
     trade — a next-day re-send with a nudged entry (NZD/USD 0.54552 → 0.54511, stop 0.54784) included."""
@@ -102,6 +121,21 @@ def rescore(rows: List[Dict], now: Optional[float] = None, days: float = 14) -> 
         r.update(rescored=True, old_result=r["result"], old_pips=r["pips"], result="open", pips=None,
                  closed_at=None, hits=[], stop_now=r["stop"], last_ts=r["sent_at"] - 300)
         r.setdefault("hold_h", 14 * 24)
+        n += 1
+    return n
+
+
+def repip(rows: List[Dict]) -> int:
+    """Closed wins whose TP1 slice was never counted (closed at breakeven, booked 0 pips) get their
+    realised pips. Once per record."""
+    n = 0
+    for r in rows:
+        if r.get("repipped") or r.get("result") != "win" or not r.get("hits") or r.get("pips") not in (0, 0.0):
+            continue
+        if len(r["hits"]) >= len(r.get("targets") or []):
+            continue                                   # all targets hit: already full pips
+        r["pips"] = realised_pips(r, r["entry"])
+        r["repipped"] = True
         n += 1
     return n
 
@@ -218,7 +252,7 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
                 s["result"], close = "win", s["stop_now"]              # TP1 banked, rest at entry
             else:
                 s["result"], close = "loss", s["stop"]
-            s["pips"] = round(_pips(s["symbol"], s["side"], s["entry"], close), 1)
+            s["pips"] = realised_pips(s, close)
             s["closed_at"] = b["ts"]
             events.append({"kind": "closed", "result": s["result"]})
             break
@@ -283,6 +317,7 @@ async def _check() -> Dict:
     rows = await _load()
     dups = dedupe(rows)
     dups += rescore(rows)                      # one-off: undo the old 72 h cut on recent sniper swings
+    dups += repip(rows)                        # one-off: TP1-then-BE wins booked at 0 pips → banked share
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
@@ -399,6 +434,10 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
             left = hold_hours(r) - (now - r["sent_at"]) / 3600
             state += f" · {left / 24:.1f} d left"
         hits = ",".join(f"TP{h['tp']}" for h in r.get("hits") or [])
+        if r["result"] == "open" and r.get("hits"):
+            hits += f" (banked {banked_pips(r):+} pips)"
+        if r.get("rescored"):
+            state += f" · re-scored (was {r.get('old_result')} {r.get('old_pips')})"
         lines.append(f"{icon.get(r['result'], '•')} {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
                      f"· {state}" + (f" · {hits}" if hits else "")
                      + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}")
@@ -418,6 +457,8 @@ def summarise(rows: List[Dict]) -> Dict:
         b["pips"] = round(b["pips"] + (r["pips"] or 0), 1)
     return {"signals": len(rows), "open": sum(1 for r in rows if r["result"] == "open"),
             "unfilled": sum(1 for r in rows if r["result"] == "unfilled"),
+            "running_tp": sum(1 for r in rows if r["result"] == "open" and r.get("hits")),
+            "banked_open_pips": round(sum(banked_pips(r) for r in rows if r["result"] == "open" and r.get("hits")), 1),
             "closed": len(done), "wins": len(w), "losses": len(l_), "breakeven": len(be),
             "win_rate_pct": round(100 * len(w) / decided, 1) if decided else None,
             "pips": round(sum(r["pips"] or 0 for r in done), 1), "by_source": by_src}

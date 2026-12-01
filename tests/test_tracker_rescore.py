@@ -41,3 +41,18 @@ def test_old_tp_replay_sends_no_late_flash_card():
     src = open("services/signal_tracker.py", encoding="utf-8").read()
     assert 'if s.get("rescored") and time.time() - s["hits"][-1]["ts"] > 2 * 3600:' in src
     assert "dups += rescore(rows)" in src
+
+
+def test_summary_shows_open_trades_past_tp1_and_banked_pips():
+    s = st.new_signal("NZD/USD", "SELL", 0.54552, 0.54784, [0.54321, 0.5409, 0.54], "sniper", ts=0)
+    st.step(s, [{"ts": 10, "high": 0.5450, "low": 0.5431, "close": 0.5432}], now=100)   # TP1 hit, still running
+    summ = st.summarise([s])
+    assert summ["open"] == 1 and summ["running_tp"] == 1 and summ["banked_open_pips"] == 7.7   # 23.1 pips / 3
+    assert "banked +7.7 pips" in st.review_text([{**s, "sent_at": time.time()}], 14)
+
+
+def test_repip_fixes_old_zero_pip_tp1_wins_once():
+    r = st.new_signal("USDJPY", "SELL", 159.30, 159.467, [159.064, 158.746], "sniper", ts=0)
+    r.update(result="win", pips=0.0, hits=[{"tp": 1, "price": 159.064, "ts": 10}])
+    assert st.repip([r]) == 1 and r["pips"] == 11.8
+    assert st.repip([r]) == 0

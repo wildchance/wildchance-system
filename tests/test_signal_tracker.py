@@ -10,7 +10,7 @@ def test_tp1_then_breakeven_is_a_win_and_posts():
     ev = st.step(s, [_b(1100, 159.31, 159.20), _b(1400, 159.10, 159.05)], now=2000)   # TP1 hit
     assert [e["kind"] for e in ev] == ["tp"] and s["stop_now"] == 159.30
     ev = st.step(s, [_b(1700, 159.32, 159.10)], now=2000)                            # back to entry
-    assert s["result"] == "win" and s["pips"] == 0.0 and ev[-1]["kind"] == "closed"
+    assert s["result"] == "win" and s["pips"] == 11.8 and ev[-1]["kind"] == "closed"   # TP1 half banked (23.6 / 2)
 
 
 def test_stop_before_tp1_is_a_loss():
