@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WildChance Terminal</title>
+<title>WildChance Conglomerate Wall Street</title>
 <style>
   :root { --bg:#0b0f14; --panel:#121821; --line:#1f2a36; --text:#d7e0ea; --muted:#7f8ea3;
           --up:#2bd47d; --down:#ff5c6c; --warn:#f5b84b; --accent:#4cc3ff; }
@@ -26,16 +26,24 @@
   .chip { display:inline-block; padding:1px 6px; border:1px solid var(--line); border-radius:10px; margin:2px 4px 2px 0; }
   .scroll { overflow-x:auto; }
   .err { color:var(--down); padding:16px; }
+  .strip { overflow:hidden; white-space:nowrap; border-bottom:1px solid var(--line); background:#070a0e; }
+  .strip .run { display:inline-block; padding:5px 0; animation:tick 90s linear infinite; }
+  .strip:hover .run { animation-play-state:paused; }
+  .strip .q { margin:0 18px; font-variant-numeric:tabular-nums; }
+  .strip .q b { color:var(--text); font-weight:normal; margin-right:6px; }
+  @keyframes tick { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .strip .run { animation:none; } .strip { overflow-x:auto; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>WILDCHANCE TERMINAL</h1>
+  <h1>WILDCHANCE CONGLOMERATE WALL STREET</h1>
   <span class="meta" id="asof">loading…</span>
   <span class="meta" id="macro"></span>
   <a href="/terminal/walls" style="color:var(--accent);text-decoration:none">dealer walls ▸</a>
   <a href="/terminal/yearly" style="color:var(--accent);text-decoration:none">yearly map ▸</a>
 </header>
+<div class="strip" id="strip"><span class="run muted">loading prices…</span></div>
 <main id="grid"></main>
 <script>
 // The ops token is read ONCE from ?token=…, kept in this browser only, and removed from the
@@ -97,7 +105,7 @@ function results(d) {
     <table style="margin-top:6px"><tr><th>engine</th><th>W</th><th>L</th><th>BE</th><th>pips</th></tr>${rows || '<tr><td class="muted" colspan="5">no closed signals yet</td></tr>'}</table>`);
 }
 function regimes(d) {
-  const rows = Object.entries(d.regimes || {}).map(([s, r]) => `<tr><td>${s}</td><td class="${r.regime === "TRENDING" ? "up" : r.regime === "STRESSED" || r.regime === "EVENT" ? "warn" : "muted"}">${r.regime || "—"}${r.trend ? " " + r.trend : ""}</td><td class="num">${r.er ?? "—"}</td><td class="num">${r.atr_pct ?? "—"}</td></tr>`).join("");
+  const rows = Object.entries(d.regimes || {}).map(([s, r]) => `<tr><td>${s}</td><td class="${r.regime === "TRENDING" ? (r.trend === "DOWN" ? "down" : "up") : r.regime === "STRESSED" || r.regime === "EVENT" ? "warn" : "muted"}">${r.regime || "—"}${r.trend ? " " + (r.trend === "DOWN" ? "▼ DOWN" : "▲ UP") : ""}</td><td class="num">${r.er ?? "—"}</td><td class="num">${r.atr_pct ?? "—"}</td></tr>`).join("");
   return tile("Regime", `<table><tr><th>market</th><th>regime</th><th>ER</th><th>ATR pct</th></tr>${rows}</table>`);
 }
 function walls(d) {
@@ -173,8 +181,24 @@ async function load() {
     document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
   }
 }
+function fmtPx(p) { return p >= 1000 ? p.toLocaleString(undefined, {maximumFractionDigits: 2}) : p >= 20 ? p.toFixed(3) : p.toFixed(5); }
+async function ticker() {
+  try {
+    const r = await fetch("/terminal/ticker", {headers: {"X-Ops-Token": token}});
+    if (!r.ok) return;
+    const d = await r.json();
+    const items = (d.quotes || []).map(q => {
+      const c = q.chg > 0 ? "up" : q.chg < 0 ? "down" : "muted", a = q.chg > 0 ? "▲" : q.chg < 0 ? "▼" : "•";
+      const pip = q.pips != null && !q.symbol.startsWith("XAU") && !q.symbol.startsWith("BTC") ? ` ${q.pips > 0 ? "+" : ""}${q.pips}p` : "";
+      return `<span class="q"><b>${esc(q.symbol)}</b>${fmtPx(q.price)} <span class="${c}">${a} ${q.pct > 0 ? "+" : ""}${q.pct ?? "—"}%${pip}</span></span>`;
+    }).join("");
+    if (items) document.getElementById("strip").innerHTML = `<span class="run">${items}${items}</span>`;
+  } catch (e) { /* the strip keeps its last prices */ }
+}
 load();
+ticker();
 setInterval(load, 60000);
+setInterval(ticker, 30000);
 </script>
 </body>
 </html>
