@@ -80,6 +80,32 @@ async def has_open(symbol: str, side: str) -> bool:
     return any(r["result"] == "open" and r["symbol"] == sym and r["side"] == sd for r in await _load())
 
 
+def cut_by_time(r: Dict) -> bool:
+    """Closed by the OLD 72 h mark-to-market (not by its stop or its last target): no target hit
+    and the recorded pips are not the stop distance."""
+    if r.get("result") not in ("win", "loss", "breakeven") or r.get("hits") or r.get("pips") is None:
+        return False
+    stop_pips = _pips(r["symbol"], r["side"], r["entry"], r["stop"])
+    return abs(r["pips"] - round(stop_pips, 1)) > 0.5
+
+
+def rescore(rows: List[Dict], now: Optional[float] = None, days: float = 14) -> int:
+    """Re-open sniper signals of the last ``days`` that the old rule closed at 72 h, so they are
+    replayed from send time under the new rules (swing hold, real fills). Once per record."""
+    now = now or time.time()
+    n = 0
+    for r in rows:
+        if r.get("rescored") or str(r.get("source", "")).split("+")[0] != "sniper":
+            continue
+        if now - r.get("sent_at", 0) > days * 86400 or not cut_by_time(r):
+            continue
+        r.update(rescored=True, old_result=r["result"], old_pips=r["pips"], result="open", pips=None,
+                 closed_at=None, hits=[], stop_now=r["stop"], last_ts=r["sent_at"] - 300)
+        r.setdefault("hold_h", 14 * 24)
+        n += 1
+    return n
+
+
 def dedupe(rows: List[Dict]) -> int:
     """Mark later copies of the same open trade as 'duplicate' (kept for the record, never stepped
     or counted). Returns how many were marked."""
@@ -256,6 +282,7 @@ async def _check() -> Dict:
     from services.ohlc_service import fetch_ohlc_raw
     rows = await _load()
     dups = dedupe(rows)
+    dups += rescore(rows)                      # one-off: undo the old 72 h cut on recent sniper swings
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
@@ -264,7 +291,9 @@ async def _check() -> Dict:
     for sym, sigs in by_sym.items():
         # 15-min bars: the EA pushes M15 (free); 5-min bars were TwelveData-only — 288 credits a day
         # per open market, the reason the daily credits ran out and EUR/CHF never resolved.
-        interval, n = "15min", 300
+        # replay window: 15-min bars cover 3 days; older (swing / re-scored) signals use H1 bars (EA H1 free)
+        oldest_h = (time.time() - min(x.get("last_ts", x["sent_at"]) for x in sigs)) / 3600
+        interval, n = ("15min", 300) if oldest_h <= 72 else ("1h", int(min(500, oldest_h + 24)))
         if time.time() - _last_fetch.get(sym, 0) < FETCH_EVERY_S:
             continue
         _last_fetch[sym] = time.time()
@@ -281,6 +310,9 @@ async def _check() -> Dict:
             for e in step(s, bars):
                 if e["kind"] == "tp":
                     when = dt.datetime.fromtimestamp(s["hits"][-1]["ts"], dt.timezone.utc)
+                    if s.get("rescored") and time.time() - s["hits"][-1]["ts"] > 2 * 3600:
+                        posted.append({"symbol": sym, "tp": e["tp"], "sent": False, "replayed": True})
+                        continue                                 # a replayed old TP: recorded, no late flash card
                     r = await post(s["symbol"], s["side"], s["entry"], e["price"], when)
                     posted.append({"symbol": sym, "tp": e["tp"], "sent": r.get("sent")})
                 elif e["kind"] in ("closed", "expired"):
