@@ -258,6 +258,91 @@ def apply_ledger(rows: List[Dict]) -> int:
     return n
 
 
+# The owner's audited book (every sniper card since Mon 23 Nov 2026, checked on the charts, 1 Dec).
+# It is the source of truth: each trade is SET to this state whatever the replays did, and any other
+# sniper record in the window that counts (open / win / loss / BE) is voided — it is not in the audit.
+AUDIT_KEY = "owner-audit-2026-12-01"
+AUDIT_FROM = dt.datetime(2026, 11, 23, tzinfo=dt.timezone.utc).timestamp()
+AUDIT_TO = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc).timestamp()   # cards sent today are tracked normally
+AUDIT = [
+    {"symbol": "EUR/USD", "side": "SELL", "entry": 1.09637, "stop": 1.09882,
+     "targets": [1.09393, 1.09148, 1.08545], "ts": "2026-11-24T04:03:00+00:00", "tp": 2, "state": "win"},
+    {"symbol": "NZD/USD", "side": "SELL", "entry": 0.54720, "stop": 0.54970,
+     "targets": [0.54469, 0.54219, 0.54165], "ts": "2026-11-27T16:01:00+00:00", "tp": 0, "state": "loss"},
+    {"symbol": "EUR/NZD", "side": "BUY", "entry": 2.00149, "stop": 1.99619,
+     "targets": [2.00680, 2.01211, 2.01576], "ts": "2026-11-29T18:01:00+00:00", "tp": 1, "state": "open"},
+    {"symbol": "NZD/USD", "side": "SELL", "entry": 0.54552, "stop": 0.54784,
+     "targets": [0.54321, 0.54090, 0.54000], "ts": "2026-11-30T06:00:00+00:00", "tp": 1, "state": "open"},
+    {"symbol": "EUR/CHF", "side": None, "entry": None, "tp": 0, "state": "open"},   # still running, no TP / SL
+]
+
+
+def _audit_match(rows: List[Dict], a: Dict, taken: set) -> Optional[Dict]:
+    cand = [r for r in rows if id(r) not in taken and r["symbol"] == a["symbol"]
+            and r.get("result") not in ("duplicate",)
+            and (a["entry"] is None or abs(r["entry"] - a["entry"]) <= 2e-5)
+            and (a["side"] is None or r["side"] == a["side"])
+            and AUDIT_FROM <= r["sent_at"] < AUDIT_TO]
+    live = [r for r in cand if r.get("result") != "void"] or cand
+    return max(live, key=lambda x: x["sent_at"]) if live else None
+
+
+def reconcile(rows: List[Dict], now: Optional[float] = None) -> int:
+    """Apply the owner's audited book once (AUDIT_KEY). Open trades keep being tracked from now on —
+    the next target still gets its card; old history is never replayed over the audit again."""
+    if any(r.get("audit") == AUDIT_KEY for r in rows):
+        return 0
+    now = now or time.time()
+    taken: set = set()
+    n = 0
+    for a in AUDIT:
+        r = _audit_match(rows, a, taken)
+        if r is None:
+            if a["entry"] is None:
+                continue                                   # nothing to seed from (no card details)
+            ts = dt.datetime.fromisoformat(a["ts"]).timestamp()
+            r = new_signal(a["symbol"], a["side"], a["entry"], a["stop"], a["targets"], "sniper", False,
+                           ts=ts, hold_h=14 * 24)
+            r["added_late"] = True
+            rows.append(r)
+        taken.add(id(r))
+        k = a["tp"]
+        r.update(filled=True, pending=False, fillcheck=False, fillchecked=True, rescored=True, manual=True,
+                 audit=AUDIT_KEY, last_ts=now, pips=None, closed_at=None, result="open")
+        r["hits"] = [{"tp": i + 1, "price": r["targets"][i], "ts": now} for i in range(min(k, len(r["targets"])))]
+        r["carded"] = sorted(set(r.get("carded") or []) | set(range(1, k + 1)))
+        r["stop_now"] = r["entry"] if k else r["stop"]
+        if a["state"] == "loss":
+            r.update(result="loss", closed_at=now, pips=round(_pips(r["symbol"], r["side"], r["entry"], r["stop"]), 1))
+        elif a["state"] == "win":
+            r.update(result="win", closed_at=now, pips=realised_pips(r, r["entry"]))
+        n += 1
+    for r in rows:                                         # anything else in the window is not a trade
+        if (id(r) not in taken and AUDIT_FROM <= r.get("sent_at", 0) < AUDIT_TO
+                and str(r.get("source", "")).split("+")[0] == "sniper"
+                and r.get("result") in ("open", "win", "loss", "breakeven")):
+            r.update(result="void", manual=True, audit=AUDIT_KEY, closed_at=now, void_reason="not in the owner audit")
+            n += 1
+    if n == 0:
+        rows.append({"id": "audit-marker", "symbol": "-", "side": "-", "entry": 0, "stop": 0, "targets": [],
+                     "source": "audit", "result": "void", "sent_at": now, "hits": [], "audit": AUDIT_KEY})
+    return n
+
+
+def spot_step(s: Dict, price: float, now: Optional[float] = None) -> List[Dict]:
+    """Real-time check from the live price (EA / free pool) between bar fetches: a price beyond the
+    next target means that target traded; beyond the stop means it closed. The bar replay keeps its
+    place (last_ts is restored) so intrabar highs and lows are still read when the bars arrive."""
+    if s.get("result") != "open" or s.get("fillcheck") or not s.get("filled") or not price:
+        return []
+    now = now or time.time()
+    keep = s.get("last_ts", s["sent_at"] - 300)
+    ev = step(s, [{"ts": now, "open": price, "high": price, "low": price, "close": price}], now=now)
+    if s["result"] == "open":
+        s["last_ts"] = keep
+    return ev
+
+
 def refill(rows: List[Dict]) -> int:
     """Open records written before real-fill tracking assumed a fill at send time (NZD/USD sell
     limit 0.54552, never filled on the account). Replay each once with the fill rule."""
@@ -482,6 +567,7 @@ def _bars_ts(bars: List[Dict]) -> List[Dict]:
 _check_lock = None
 LAST_CHECK: Dict[str, Dict] = {}               # per market: bars the last check got (0 = data gap)
 _last_fetch: Dict[str, float] = {}
+_stepped: set = set()                      # markets that got real bars this check (others: live-price check)
 FETCH_EVERY_S = 14 * 60                    # one 15-min-bar fetch per open market per bar
 
 
@@ -506,6 +592,7 @@ async def _check() -> Dict:
     dups += seed_missing(rows)                 # one-off: cards that were sent but never recorded
     dups += force_known(rows)                  # owner overrides: count these signals as filled
     dups += apply_ledger(rows)                 # owner's audited TP hits (hold without price data)
+    dups += reconcile(rows)                    # owner's full audited book (source of truth, once)
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
@@ -530,6 +617,7 @@ async def _check() -> Dict:
         LAST_CHECK[sym] = {"t": time.time(), "interval": interval, "bars": len(bars)}
         if not bars:
             continue
+        _stepped.add(sym)
         for s in sigs:
             for e in step(s, bars):
                 if e["kind"] == "tp":
@@ -554,6 +642,25 @@ async def _check() -> Dict:
                     closed.append({"symbol": sym, "result": e["result"], "pips": s["pips"]})
                     from services import snapshots
                     await snapshots.close(s)
+    for s in [r for r in rows if r["result"] == "open" and r["symbol"] not in _stepped]:
+        try:
+            px = await _last_price(s["symbol"])
+        except Exception:
+            px = None
+        for e in spot_step(s, px):
+            if e["kind"] == "tp" and e["tp"] not in s.setdefault("carded", []):
+                s["carded"].append(e["tp"])
+                try:
+                    await _save(rows)
+                except Exception:
+                    s["carded"].remove(e["tp"])
+                    continue
+                r = await post(s["symbol"], s["side"], s["entry"], e["price"],
+                               dt.datetime.now(dt.timezone.utc), key=f"sig:{s['id']}:tp{e['tp']}")
+                posted.append({"symbol": s["symbol"], "tp": e["tp"], "sent": r.get("sent"), "via": "live price"})
+            elif e["kind"] in ("closed", "expired"):
+                closed.append({"symbol": s["symbol"], "result": e["result"], "pips": s["pips"], "via": "live price"})
+    _stepped.clear()
     partials = await partial_alerts([r for r in rows if r["result"] == "open"])
     if open_rows or dups:
         await _save(rows)
@@ -608,6 +715,7 @@ async def partial_alerts(open_rows: List[Dict]) -> List[Dict]:
 def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -> str:
     """/signals — every tracked signal of the last ``days``: fill state, targets hit, result, pips."""
     now = now or time.time()
+    rows = [r for r in rows if r.get("id") != "audit-marker"]
     recent = sorted([r for r in rows if r.get("sent_at", 0) >= now - days * 86400],
                     key=lambda r: r["sent_at"])
     s = summarise([r for r in rows if r.get("sent_at", 0) >= now - days * 86400])
@@ -645,6 +753,7 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
 
 
 def summarise(rows: List[Dict]) -> Dict:
+    rows = [r for r in rows if r.get("id") != "audit-marker"]
     done = [r for r in rows if r["result"] in ("win", "loss", "breakeven")]
     w = [r for r in done if r["result"] == "win"]
     l_ = [r for r in done if r["result"] == "loss"]

@@ -1292,6 +1292,16 @@ HANDLERS["signals"] = _owner_cmd(_signals_text)
 OWNER_COMMANDS += [("signals", "Review every tracked signal: fill, targets hit, result, pips · /signals 30 (owner)")]
 
 
+async def _audit_text(args):
+    """/audit — the signal auditor: ledger vs live prices + EA positions."""
+    from services import signal_auditor
+    return (await signal_auditor.run())["text"]
+
+
+HANDLERS["audit"] = _owner_cmd(_audit_text)
+OWNER_COMMANDS += [("audit", "Signal auditor: dashboard count + anything the ledger missed vs live prices / EA (owner)")]
+
+
 HANDLERS["trades"] = _owner_cmd(_trades_text)
 OWNER_COMMANDS += [("trades", "Real open trades + pending orders (EA push): R now, targets hit, stop distance (owner)")]
 
