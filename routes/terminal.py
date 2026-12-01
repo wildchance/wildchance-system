@@ -12,6 +12,7 @@
 import asyncio
 import datetime as dt
 import os
+import time
 from typing import Optional
 
 from fastapi import APIRouter
@@ -27,9 +28,9 @@ WALL_TFS = {"1h": 120, "4h": 120, "1day": 90}
 _walls_cache: dict = {}
 
 
-async def _safe(coro, default=None):
+async def _safe(coro, default=None, timeout: float = 12):
     try:
-        return await asyncio.wait_for(coro, timeout=25)
+        return await asyncio.wait_for(coro, timeout=timeout)
     except Exception:
         return default
 
@@ -233,7 +234,29 @@ async def data():
     return await build()
 
 
+BUILD_TTL_S = 60
+_build_cache: dict = {}
+_build_lock: Optional[asyncio.Lock] = None
+
+
 async def build() -> dict:
+    """Desk snapshot, cached 60 s; one build at a time (a refresh storm never stacks slow builds)."""
+    global _build_lock
+    hit = _build_cache.get("v")
+    if hit and time.time() - hit[0] < BUILD_TTL_S:
+        return hit[1]
+    if _build_lock is None:
+        _build_lock = asyncio.Lock()
+    async with _build_lock:
+        hit = _build_cache.get("v")
+        if hit and time.time() - hit[0] < BUILD_TTL_S:
+            return hit[1]
+        out = await _build()
+        _build_cache["v"] = (time.time(), out)
+        return out
+
+
+async def _build() -> dict:
     from services import data_store, econ_calendar as ec, fx_rotation as fx, regime, signal_tracker as stk
     from services import backtest as bt
     from services.data_feeds import macro_cached
@@ -243,15 +266,21 @@ async def build() -> dict:
     rot = await _safe(fx.rotation(), {})
     rows = await _safe(stk._load(), []) or []
     open_rows = [r for r in rows if r["result"] == "open"]
-    regimes = {}
-    for s in WATCH:
-        regimes[s] = await _safe(regime.compute(s), {})
     from services.ohlc_service import fetch_ohlc_raw
-    walls = {}
-    for s in OPTION_SYMS:
+
+    async def _wall(s):
         bars = await _safe(fetch_ohlc_raw(s, "1h", 2), []) or []
         live = bars[-1]["close"] if bars else None              # map futures strikes onto live spot
-        o = await _safe(opt_run(s, live), {}) or {}
+        return s, live, await _safe(opt_run(s, live), {}) or {}
+
+    # independent lookups run side by side (one after another they took > 20 s)
+    reg_list, wall_list, bt_list = await asyncio.gather(
+        asyncio.gather(*[_safe(regime.compute(s), {}) for s in WATCH]),
+        asyncio.gather(*[_wall(s) for s in OPTION_SYMS]),
+        asyncio.gather(*[_safe(bt.edge(eng, s), None) for eng in ("z", "asia") for s in WATCH]))
+    regimes = dict(zip(WATCH, reg_list))
+    walls = {}
+    for s, live, o in wall_list:
         if o.get("ok"):
             walls[s] = {"source": o.get("underlying"), "asof": o.get("asof"), "pc": o.get("put_call_ratio"),
                         "live": live,
@@ -266,10 +295,9 @@ async def build() -> dict:
     positioning = sorted([{k: s.get(k) for k in ("pair", "verdict", "confidence", "retail_long", "cot_rank", "cot_agrees")}
                           for s in (feed or {}).get("signals") or []], key=lambda x: -(x.get("confidence") or 0))
     backtests = {}
-    for eng in ("z", "asia"):
-        for s in WATCH:
-            v = await _safe(bt.edge(eng, s), None)
-            if v and v.get("ok"):
+    pairs = [(eng, s) for eng in ("z", "asia") for s in WATCH]
+    for (eng, s), v in zip(pairs, bt_list):
+        if v and v.get("ok"):
                 backtests.setdefault(eng, []).append({k: v.get(k) for k in ("symbol", "trades", "win_rate_pct",
                                                                             "expectancy_r", "max_drawdown_r")}
                                                      | {"stable": (v.get("walk_forward") or {}).get("stable")})
