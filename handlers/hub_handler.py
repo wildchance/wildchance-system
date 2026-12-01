@@ -1237,8 +1237,19 @@ async def _signals_text(args):
 async def _signal_cmd(args):
     """/signal add … — add a card that went out but was never tracked; it is replayed from its time."""
     from services import signal_tracker
+    if args and args[0].lower() == "fill" and len(args) > 1:     # /signal fill NZDUSD — owner override
+        want = args[1].upper().replace("/", "")
+        rows = await signal_tracker._load()
+        cand = [r for r in rows if r["symbol"].replace("/", "") == want and r["result"] in ("open", "unfilled")]
+        if not cand:
+            return f"No open / unfilled {args[1].upper()} signal to fill."
+        r = signal_tracker.force_fill(max(cand, key=lambda x: x["sent_at"]))
+        await signal_tracker._save(rows)
+        return (f"✅ {r['symbol']} {r['side']} @ {r['entry']:g} now counts as filled — replayed from "
+                f"{time.strftime('%d %b %H:%M', time.gmtime(r['sent_at']))} UTC on the next check. See /signals.")
     if not args or args[0].lower() != "add":
-        return signal_tracker.parse_add.__doc__.strip().splitlines()[0]
+        return ("/signal add SYMBOL BUY|SELL ENTRY STOP TP1,TP2,TP3 YYYY-MM-DDTHH:MM [engine] · "
+                "/signal fill SYMBOL (count the latest open/unfilled one as filled)")
     try:
         kw = signal_tracker.parse_add(args[1:])
     except ValueError as e:
@@ -1253,7 +1264,7 @@ async def _signal_cmd(args):
 
 
 HANDLERS["signal"] = _owner_cmd(_signal_cmd)
-OWNER_COMMANDS += [("signal", "Add a missed card: /signal add EURNZD BUY 2.00149 1.99619 2.0068,2.01211,2.01576 2026-11-29T18:01 sniper (owner)")]
+OWNER_COMMANDS += [("signal", "Add a missed card (/signal add …) or count one as filled (/signal fill NZDUSD) (owner)")]
 
 
 HANDLERS["signals"] = _owner_cmd(_signals_text)

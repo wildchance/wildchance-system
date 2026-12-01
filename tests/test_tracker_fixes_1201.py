@@ -28,7 +28,7 @@ def test_refill_turns_the_old_nzdusd_record_into_an_unfilled_limit():
     old.pop("hold_h")                                                          # pre-197 record
     old["hits"] = [{"tp": 1, "price": 0.54321, "ts": _ts("2026-11-30T14:00")}]  # wrongly credited
     assert st.refill([old]) == 1 and st.refill([old]) == 0
-    bars = [{"ts": _ts("2026-11-30T06:00"), "open": 0.5452, "high": 0.5454, "low": 0.5444, "close": 0.5446},
+    bars = [{"ts": _ts("2026-11-30T06:00"), "open": 0.5448, "high": 0.5450, "low": 0.5444, "close": 0.5446},  # 5 pips short
             {"ts": _ts("2026-11-30T14:00"), "open": 0.5436, "high": 0.5440, "low": 0.5420, "close": 0.5425}]
     st.step(old, bars, now=_ts("2026-12-01T03:00"))
     assert old["pending"] and not old["filled"] and not old["hits"]             # the limit never traded
@@ -45,3 +45,24 @@ def test_signal_add_parsing():
             raise AssertionError(bad)
         except ValueError:
             pass
+
+
+def test_fill_tolerance_counts_a_limit_missed_by_a_pip():
+    s = st.new_signal("NZD/USD", "SELL", 0.54552, 0.54784, [0.54321], "sniper", pending=True, ts=0)
+    st.step(s, [{"ts": 10, "open": 0.5452, "high": 0.5454, "low": 0.5444, "close": 0.5446}], now=20)
+    assert s["filled"]                                         # 1.2 pips short of 0.54552 < 0.1R (2.3 pips)
+
+
+def test_owner_force_fill_credits_tp1_and_shows_the_near_miss():
+    s = st.new_signal("NZD/USD", "SELL", 0.54552, 0.54784, [0.54321, 0.5409, 0.54], "sniper",
+                      pending=True, ts=_ts("2026-11-30T06:00"))
+    s.update(result="unfilled", carded=[1])
+    rows = [s]
+    assert st.force_known(rows) == 1 and st.force_known(rows) == 0
+    assert s["filled"] and s["result"] == "open" and s["force_key"] == "nzdusd-2026-11-30"
+    bars = [{"ts": _ts("2026-11-30T14:00"), "open": 0.5436, "high": 0.5440, "low": 0.54112, "close": 0.5425}]
+    st.step(s, bars, now=_ts("2026-12-01T03:00"))
+    assert [h["tp"] for h in s["hits"]] == [1] and s["carded"] == [1]      # TP1 credited, no second card
+    nm = st.near_miss(s)
+    assert nm.startswith("TP2 missed by 2.2 pips")                        # best 0.54112 vs TP2 0.5409
+    assert "TP2 missed by" in st.review_text(rows, 14, now=_ts("2026-12-01T03:00"))
