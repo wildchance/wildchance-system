@@ -76,22 +76,26 @@ async def vip_data() -> dict:
                   "markets": (cw.get("state") or {}).get("markets", []),
                   "open": [b for b in cw.get("book") or [] if b.get("status") == "open"],
                   "council": cot_focus_bot.scoreboard(cw.get("book") or [])}
-    g = await _safe(gold_forward.run(notify=False), {}, 25) or {}            # a look: never claims an alert
+    from services import morning_check as mc_
+
+    async def _checks():                     # the checklist's status lines only (theses / range maps are slow)
+        fs = [mc_._system(), mc_._ea(dt.datetime.now(dt.timezone.utc)), mc_._errors(),
+              mc_._cme(dt.date.today()), mc_._spotter(), mc_._drift(), mc_._labels()]
+        got = await asyncio.gather(*[_safe(f, None, 8) for f in fs])
+        return [c for c in [got[0], got[1], mc_._td()] + list(got[2:]) if c]
+    # side by side, each capped — one cold source must not push the page past the 20 s slow mark
+    g, fb, checks = await asyncio.gather(_safe(gold_forward.run(notify=False), {}, 12),   # a look: never claims
+                                         _safe(fomc_brief.build(), {}, 12), _safe(_checks(), [], 12))
+    g, fb = g or {}, fb or {}
     out["gold"] = {k: g.get(k) for k in ("score_london", "score_yearly", "score_turtle")} | {
         "text": g.get("text"), "gs": g.get("gs")}
-    fb = await _safe(fomc_brief.build(), {}, 25) or {}
     out["fomc"] = {"text": fb.get("text"), "today": fb.get("fomc_today")}
     rows = await _safe(signal_tracker._load(), []) or []
     rows = [r for r in rows if r.get("id") != "audit-marker"]
     out["signals"] = {"headline": signal_auditor.headline(signal_tracker.summarise(rows)),
                       "open": [{k: r.get(k) for k in ("symbol", "side", "entry", "stop", "targets", "hits", "source")}
                                for r in rows if r.get("result") == "open"][-20:]}
-    try:
-        from services import morning_check
-        mc = await _safe(morning_check.run(), {}, 25) or {}
-        out["checklist"] = [{"icon": c[0], "name": c[1], "detail": c[2]} for c in mc.get("checks") or []]
-    except Exception:
-        out["checklist"] = []
+    out["checklist"] = [{"icon": c[0], "name": c[1], "detail": c[2]} for c in checks or []]
     _vip_cache["v"] = (time.time(), out)
     return out
 

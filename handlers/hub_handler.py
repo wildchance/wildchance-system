@@ -1345,6 +1345,42 @@ async def _fomc_text(args):
 
 
 HANDLERS["fomc"] = _owner_cmd(_fomc_text)
+
+
+async def _ladder_text(args):
+    """/ladder CADCHF — send the signal ladder of the latest tracked signal on that pair (group + your bot);
+    /ladder CADCHF SELL 0.58868 0.5909 0.58646,0.58424,0.58359 — send one from typed levels."""
+    from services import signal_ladder, signal_tracker
+    usage = "usage: /ladder PAIR  ·  /ladder PAIR BUY|SELL ENTRY STOP TP1,TP2,TP3"
+    if not args:
+        return usage
+    sym = args[0].upper().replace("/", "")
+    sym = f"{sym[:3]}/{sym[3:]}" if len(sym) == 6 and sym.isalpha() else args[0].upper()
+    if len(args) >= 5:
+        try:
+            side, entry, stop = args[1].upper(), float(args[2]), float(args[3])
+            tps = [float(x) for x in args[4].split(",") if x]
+        except ValueError:
+            return usage
+        if side not in ("BUY", "SELL") or not tps or (stop - entry) * (1 if side == "BUY" else -1) >= 0:
+            return "the stop must be on the losing side of the entry, with at least one target"
+        src = "manual · owner"
+    else:
+        rows = [r for r in await signal_tracker._load() if r.get("symbol") == sym and r.get("result") != "void"
+                and str(r.get("source", "")).startswith("sniper")]
+        if not rows:
+            return f"No tracked sniper signal on {sym} — send the levels: {usage}"
+        r = max(rows, key=lambda x: x["sent_at"])
+        side, entry, stop, tps, src = r["side"], r["entry"], r["stop"], list(r["targets"]), "sniper · council GO"
+    res = await signal_ladder.send(sym, side, entry, stop, tps, src, council=True, key=f"sniper:{sym}:{side}:{entry}")
+    if not res.get("sent"):
+        return f"⚠️ Ladder not sent: {res.get('reason') or res}"
+    return (f"🪜 Ladder sent: {side} {sym} @ {entry:g} · SL {stop:g} · TPs {', '.join(f'{t:g}' for t in tps)} — "
+            f"group {'✅' if res.get('group') else '—'} · your bot {'✅' if res.get('owner') else '—'}")
+
+
+HANDLERS["ladder"] = _owner_cmd(_ladder_text)
+OWNER_COMMANDS += [("ladder", "Send a signal ladder now: /ladder CADCHF (latest signal) or /ladder PAIR SIDE ENTRY STOP TP1,TP2,TP3 (owner)")]
 OWNER_COMMANDS += [("fomc", "Pre-FOMC brief: per market Elliott bias, Fed odds, COT, events (owner; auto on decision mornings)")]
 OWNER_COMMANDS += [("fed", "Fed-policy filter: last change, 90-day window, next FOMC, FX break odds with / against (owner)")]
 OWNER_COMMANDS += [("goldfwd", "Gold forward desk: London breakout (HIGH vol) + yearly dev+3/+4 — forward record (owner)")]
