@@ -44,6 +44,6 @@ def test_record_returns_the_existing_open_trade(monkeypatch):
 
 def test_tracker_uses_free_15min_bars_and_throttles():
     src = open("services/signal_tracker.py", encoding="utf-8").read()
-    assert '"5min"' not in src and 'interval, n = "15min", 300' in src and "FETCH_EVERY_S" in src
+    assert '"5min"' not in src and '("15min", 300)' in src and "FETCH_EVERY_S" in src
     sn = open("services/sniper.py", encoding="utf-8").read()
     assert "await _st.has_open(sym, side)" in sn
