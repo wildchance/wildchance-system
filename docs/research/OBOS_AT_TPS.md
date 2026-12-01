@@ -43,3 +43,28 @@ RSI-14 (≤ 30 / ≥ 70) flagged the same trades, usually even earlier.
 **Answer: no.** A stretch near TP2 does not predict a stall. If anything it is momentum: stretched trades stall slightly *less*. Banking at the flag is neutral: it trims risk, not edge. Once a trade is within 0.5R of TP2 it reaches TP2 three times in four. **Hold to TP2.**
 
 The "close partials" alert stays as optional risk control. Its message now quotes these numbers instead of implying an edge.
+
+---
+
+## TP1 → retest of the entry → continuation: worth a re-entry? (2 Dec 2026)
+**The owner's EUR/NZD BUY, 1 Dec:** TP1 hit, price came back near the entry (breakeven held) and pushed again toward TP1.
+`scripts/tp1_retest_check.py`, pre-registered. Sniper-geometry replica, 10 markets, 1h, 2 years; TP1 1R → breakeven, TP2 2R.
+
+| re-entry after TP1 | n | avg R | win % | 2024–25 / 2026 |
+|---|---|---|---|---|
+| **confirmed:** pullback to ≤ 0.25R above entry, then a close back above that bar's high (stop below the retest low, target TP2), 120 h | 1,053 | **+0.007** | 40 | +0.03 / −0.04 |
+| same, 72 h | 834 | −0.026 | 41 | −0.01 / −0.06 |
+| **limit:** resting buy at entry + 0.25R, stop entry − 0.5R, target TP2 (taken whether or not it bounces) | 3,752 | **−0.016** | 34 | +0.03 / **−0.11** |
+
+With a minimum stop of 0.25R or 0.5R (spread realism) the confirmed re-entry stays at ≈ 0.
+
+**Two bugs were caught and fixed before trusting any number:**
+1. The first version took the retest low from the **whole** pullback, i.e. future bars (lookahead). That made the re-entry look like +0.28R.
+2. The "random bar in the zone" control was sampled only where a bounce followed (selection bias). That made it look like +1R.
+
+**Answer:** re-entering a held retest has **no edge**. Half the retests continue, half fail.
+
+**What is built instead:** `signal_tracker.retest_held`.
+- On a trade already past TP1, a held retest (pullback to ≤ 0.25R above entry, breakeven untouched, then a close back beyond the retest bar) sends the owner one "🔁 retest held — runner alive, hold, do NOT add" message.
+- It is marked in `/signals`.
+- It is counted forward (`summarise()["retests"]`: held / went on to the next TP / failed), so our own signals can confirm or kill the pattern.
