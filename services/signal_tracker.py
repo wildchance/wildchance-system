@@ -555,6 +555,7 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
                 events.append({"kind": "tp", "tp": i + 1, "price": t})
             else:
                 break
+        retest_held(s, b, adverse, events)
         if len(s["hits"]) == len(s["targets"]):
             s["result"] = "win"
             s["pips"] = round(_pips(s["symbol"], s["side"], s["entry"], s["targets"][-1]), 1)
@@ -573,6 +574,38 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
         s["pips"], s["closed_at"] = round(p, 1), now
         events.append({"kind": "expired", "result": s["result"]})
     return events
+
+
+RETEST_ZONE_R = 0.25
+
+
+def retest_held(s: Dict, b: Dict, adverse: float, events: List[Dict]) -> None:
+    """After TP1 (stop at breakeven): price pulls back to within 0.25R of the entry without touching it, then a
+    bar CLOSES back beyond the high (buy) / low (sell) of the bar that made that pullback's extreme → the retest
+    held, the runner is alive. Information for the trade already held — NOT a re-entry: re-entering here tested
+    neutral (scripts/tp1_retest_check.py, 2 y, 10 markets: confirmed re-entry +0.007R, zone limit −0.016R)."""
+    if not s.get("hits") or s["result"] != "open" or s.get("retest_held"):
+        return
+    sgn = 1 if s["side"] == "BUY" else -1
+    risk = abs(s["entry"] - s["stop"])
+    depth = (adverse - s["entry"]) * sgn                 # > 0: still above the entry (breakeven not touched)
+    if 0 < depth <= RETEST_ZONE_R * risk:
+        if s.get("retest_ext") is None or (adverse - s["retest_ext"]) * sgn < 0:
+            s["retest_ext"] = adverse
+            s["retest_trig"] = b["high"] if sgn > 0 else b["low"]
+        return
+    if s.get("retest_trig") is not None and (b["close"] - s["retest_trig"]) * sgn > 0:
+        s["retest_held"] = b["ts"]
+        events.append({"kind": "retest_held", "low": s["retest_ext"], "close": b["close"]})
+
+
+def retest_text(s: Dict, e: Dict) -> str:
+    nxt = s["targets"][len(s["hits"])] if len(s["hits"]) < len(s["targets"]) else None
+    return (f"🔁 *Retest held — {s['symbol']} {s['side']}* (runner alive)\n"
+            f"After TP1 price came back to {e['low']:g} (entry {s['entry']:g} held, stop at breakeven) and closed back at "
+            f"{e['close']:g}." + (f" Next target TP{len(s['hits']) + 1} {nxt:g}." if nxt else "") + "\n"
+            "Hold the runner — do NOT add: re-entering a held retest tested neutral (2 y, 10 markets: ≈ 0.0R). "
+            "Tracked: does a held retest go on to the next TP more often?")
 
 
 def _bars_ts(bars: List[Dict]) -> List[Dict]:
@@ -661,6 +694,13 @@ async def _check() -> Dict:
                     r = await post(s["symbol"], s["side"], s["entry"], e["price"], when,
                                    key=f"sig:{s['id']}:tp{e['tp']}")
                     posted.append({"symbol": sym, "tp": e["tp"], "sent": r.get("sent")})
+                elif e["kind"] == "retest_held":
+                    if not (s.get("rescored") and time.time() - s["retest_held"] > 2 * 3600):   # no late replays
+                        try:
+                            from services.owner_notify import send as _send
+                            await _send(retest_text(s, e))
+                        except Exception:
+                            pass
                 elif e["kind"] in ("closed", "expired"):
                     closed.append({"symbol": sym, "result": e["result"], "pips": s["pips"]})
                     from services import snapshots
@@ -790,7 +830,8 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
         lines.append(f"{icon.get(r['result'], '•')} `{str(r.get('id', ''))[:6]}` {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
                      f"· {state}" + (f" · {hits}" if hits else "")
                      + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}"
-                     + (" · ✍️ audited" if r.get("manual") else ""))
+                     + (" · ✍️ audited" if r.get("manual") else "")
+                     + (" · 🔁 retest held" if r.get("retest_held") else ""))
     gaps = [f"{k} {v['bars']} bars ({v['interval']})" for k, v in LAST_CHECK.items()
             if v["bars"] == 0 and now - v["t"] < 3600]
     if gaps:
@@ -819,7 +860,13 @@ def summarise(rows: List[Dict]) -> Dict:
             "banked_open_pips": round(sum(banked_pips(r) for r in rows if r["result"] == "open" and r.get("hits")), 1),
             "closed": len(done), "wins": len(w), "losses": len(l_), "breakeven": len(be),
             "win_rate_pct": round(100 * len(w) / decided, 1) if decided else None,
-            "pips": round(sum(r["pips"] or 0 for r in done), 1), "by_source": by_src}
+            "pips": round(sum(r["pips"] or 0 for r in done), 1), "by_source": by_src,
+            # forward record of the owner's "TP1 → retest held → continue" pattern: did the next TP follow?
+            "retests": {"held": sum(1 for r in rows if r.get("retest_held")),
+                        "next_tp": sum(1 for r in rows if r.get("retest_held") and any(
+                            h.get("ts", 0) > r["retest_held"] for h in r.get("hits") or [])),
+                        "failed": sum(1 for r in rows if r.get("retest_held") and r["result"] in ("win", "breakeven")
+                                      and not any(h.get("ts", 0) > r["retest_held"] for h in r.get("hits") or []))}}
 
 
 async def stats() -> Dict:

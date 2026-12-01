@@ -177,18 +177,23 @@ async def fetch_poly(pages: int = 5) -> List[Dict]:
     return out
 
 
+def nearest_ladder(ladders: List[List[Dict]], now_iso: str) -> List[Dict]:
+    """The meeting that closes soonest and has not closed — by close time, never by ticker text
+    (tickers sort 27APR before 27JAN)."""
+    live = [ms for ms in ladders if ms and str(ms[0].get("close_time", "")) > now_iso]
+    return min(live, key=lambda ms: str(ms[0]["close_time"])) if live else []
+
+
 async def fetch_kalshi_fed() -> List[Dict]:
     ev = await _get(f"{KALSHI}/events", {"series_ticker": "KXFED", "status": "open", "limit": 10})
-    events = sorted((ev or {}).get("events") or [], key=lambda e: e.get("event_ticker", ""))
-    today = dt.date.today().isoformat()
-    for e in events:                                      # the nearest meeting that has not closed
+    ladders = []
+    for e in (ev or {}).get("events") or []:
         d = await _get(f"{KALSHI}/markets", {"event_ticker": e["event_ticker"], "limit": 50})
         ms = (d or {}).get("markets") or []
-        if ms and str(ms[0].get("close_time", ""))[:10] >= today:
-            for m in ms:
-                m["event_ticker"] = e["event_ticker"]
-            return ms
-    return []
+        for m in ms:
+            m["event_ticker"] = e["event_ticker"]
+        ladders.append(ms)
+    return nearest_ladder(ladders, dt.datetime.now(dt.timezone.utc).isoformat())
 
 
 async def run(notify: bool = False) -> Dict:
@@ -233,7 +238,7 @@ async def run(notify: bool = False) -> Dict:
         if news:
             from services.owner_notify import send
             await send("🔮 *Prediction markets*\n" + "\n".join(news) + "\nSentiment only — /odds for the board.")
-        await data_store.put(KEY_STATE, {"fed": fed, "t": time.time()})
+        await data_store.put(KEY_STATE, {"fed": fed, "t": time.time(), "text": rep["text"]})   # the VIP desk reads this
         hist, _ = await data_store.get(KEY_HIST)                # one snapshot a day for the future lead/lag test
         hist = list(hist or [])
         if not hist or hist[-1].get("day") != day:
