@@ -38,3 +38,22 @@ engine. Caution: gold's 2026 box (4,330–5,416) has already traded to −0.83, 
 data/yearly_odds.json (scripts/yearly_odds_build.py): once a projection reached level k,
 how often it reached the next half-steps by Dec Y+1, per asset group. Shown in the yearly
 CBDR card for the anchors still alive.
+
+---
+
+## Gold forward desk (2 Dec 2026)
+`services/gold_forward.py`. Runs at :08 / :38 NY on weekdays (after the paper engine); also `/goldfwd` and `/ops/gold-forward`. Same audit as the COT focus 5:
+- **forward record from 2 Dec 2026;**
+- **TP cards** to the owner's private chat only;
+- **council review** at ≥ 60 graded trades, mean R > 0 and t ≥ 2 per strategy. Shadow until then.
+
+1. **London breakout, HIGH-vol days only.**
+   - The paper engine now stores each trade's stop, target and best price (`mfe`), plus the open trades.
+   - Forward R = exit vs entry over the entry → stop distance.
+   - TP1 = +1R, TP2 = the +2-box target.
+2. **Gold yearly dev+3 / dev+4 break → retest → hold** (rule from `docs/research/YEARLY_CBDR_RELAY.md`):
+   - entry: the first daily close above the level, then a limit at the level on a retest within 40 days;
+   - stop: ½ box below the level;
+   - hold: to Dec of the following year, longs only;
+   - TP1 / TP2 = the next two levels, as report marks.
+   - **Dry run on real prices:** both 2025 setups filled (4,086 / 4,568), ran through both TP levels, then the 2025–26 drop stopped them at −1R. Holding with a fixed stop gives the whole run back on a full reversal. This happened before the forward start, so it is not counted. It is worth weighing when the forward record is reviewed.

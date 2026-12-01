@@ -367,6 +367,13 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/gold-forward")
+async def gold_forward(notify: bool = False):
+    """Gold forward desk: London breakout (HIGH-vol days) + yearly dev+3/+4 retest — forward record, TP cards."""
+    from services import gold_forward as gf
+    return await gf.run(notify=notify)
+
+
 @router.get("/cot-focus")
 async def cot_focus(notify: bool = False):
     """COT focus bot: the 5 focus markets' trigger zones, primed setups, open shadow trades, promotion scoreboard."""

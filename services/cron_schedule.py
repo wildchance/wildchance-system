@@ -167,6 +167,8 @@ def jobs() -> List[Job]:
         Job("gold_weekly_b", NY, None, 32, ((G, "/ops/goldweekly"),), days=WEEKDAYS),
         Job("paper_strats_a", NY, None, 4, ((G, "/ops/paper"),), days=WEEKDAYS),
         Job("paper_strats_b", NY, None, 34, ((G, "/ops/paper"),), days=WEEKDAYS),
+        Job("gold_forward_a", NY, None, 8, ((G, "/ops/gold-forward?notify=true"),), days=WEEKDAYS),   # after paper
+        Job("gold_forward_b", NY, None, 38, ((G, "/ops/gold-forward?notify=true"),), days=WEEKDAYS),
         Job("triple_barrier_labels", NY, (17,), 20, ((G, "/ops/labels?run=true"),), days=WEEKDAYS),
         # Currency strength matrix + today's rotation, before London
         Job("fx_strength_morning", UTC, (6,), 40, ((G, "/fx/strength?notify=true"),), days=WEEKDAYS),
