@@ -95,3 +95,17 @@ def test_gold_silver_breakdown_episode_and_grade():
     assert eps and eps[0]["corr"] < 0.5 and eps[0]["prior_trend"] == 1
     assert eps[0]["state"] == "closed" and eps[0]["reversed"] is True
     assert gf.corr20([1.0] * 5, [1.0] * 5) is None
+
+
+def test_gold_silver_window_starting_inside_a_breakdown_invents_no_episode():
+    import random
+    rnd = random.Random(3)
+    g, s = [100.0], [20.0]
+    for i in range(1, 80):                                    # decoupled from the very start
+        g.append(g[-1] * (1 + rnd.gauss(0, 0.005)))
+        s.append(s[-1] * (1 + rnd.gauss(0, 0.012)))
+    days = [D(2027, 1, 1) + dt.timedelta(days=i) for i in range(80)]
+    gold = [(d, p, p, p, p) for d, p in zip(days, g)]
+    silver = [(d, p, p, p, p) for d, p in zip(days, s)]
+    for cut in (0, 5, 10):                                    # the sliding window moves daily
+        assert gf.gs_episodes(gold[cut:], silver) == []

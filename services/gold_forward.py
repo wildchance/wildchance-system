@@ -90,7 +90,8 @@ def gs_episodes(gold: List[tuple], silver: List[tuple]) -> List[Dict]:
     opposite sign."""
     sd = {b[0]: b[4] for b in silver}
     rows = [(b[0], b[4], sd[b[0]]) for b in gold if b[0] in sd]
-    out, armed = [], True
+    out, armed = [], False          # armed only after a NORMAL reading (≥ 0.6) is seen: a window that starts
+                                    # inside a breakdown must not invent an episode dated at its sliding first day
     for i in range(CORR_N * 2, len(rows)):
         c = corr20([x[1] for x in rows[:i + 1]], [x[2] for x in rows[:i + 1]])
         if c is None:
