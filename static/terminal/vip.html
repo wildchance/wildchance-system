@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WildChance VIP Desk</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121821; --card:#181b21; --line:#1f2a36; --text:#d7e0ea; --muted:#7f8ea3;
+          --up:#22c55e; --down:#ef4444; --warn:#f5b84b; --accent:#4cc3ff; --gold:#f5c542; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header { display:flex; flex-wrap:wrap; gap:12px; align-items:baseline; padding:12px 16px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:15px; margin:0; letter-spacing:.08em; color:var(--gold); }
+  header a { color:var(--accent); text-decoration:none; }
+  .meta { color:var(--muted); }
+  main { display:grid; gap:12px; padding:12px 16px 32px; grid-template-columns:repeat(auto-fill, minmax(380px, 1fr)); }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; min-width:0; }
+  section.wide { grid-column:1 / -1; }
+  section h2 { font-size:11px; margin:0 0 8px; color:var(--muted); text-transform:uppercase; letter-spacing:.1em; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:4px 6px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+  th { color:var(--muted); font-weight:normal; }
+  .scroll { overflow-x:auto; }
+  .up { color:var(--up); } .down { color:var(--down); } .warn { color:var(--warn); } .muted { color:var(--muted); }
+  .ladders { display:grid; gap:10px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); }
+  .lad { background:var(--card); border:1px solid #2c3038; border-radius:18px; padding:12px 14px; }
+  .lad .hd { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px; }
+  .lad .side { font-weight:700; font-size:15px; } .lad .sym { font-weight:700; font-size:15px; color:#f4f4f5; }
+  .lad .tag { font-size:11px; padding:2px 8px; border-radius:8px; background:#f4f4f5; color:#000; font-weight:700; }
+  .lad .tag.rev { background:#3a2f12; color:var(--gold); }
+  .row { display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px; margin-top:6px; text-align:center; }
+  .lab { color:var(--muted); font-size:11px; }
+  .pill { border-radius:999px; padding:5px 0; font-weight:700; color:#fff; }
+  .sl { background:var(--down); } .en { background:#21252c; border:1px solid #2c3038; } .tp { background:var(--up); }
+  .src { color:var(--muted); font-size:11px; margin-top:6px; }
+  pre { white-space:pre-wrap; margin:0; font:inherit; }
+  .err { color:var(--down); padding:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>WILDCHANCE VIP DESK</h1>
+  <span class="meta" id="asof">loading…</span>
+  <span class="meta">private · foundation data to the Jan-2027 milestone · times GMT+3</span>
+  <a href="/terminal">◂ wall street desk</a>
+  <a href="/terminal/rates">world rates ▸</a>
+</header>
+<main id="grid"></main>
+<script>
+let token = new URLSearchParams(location.search).get("token") || "";
+try {
+  if (token) { localStorage.setItem("wc_ops", token); history.replaceState(null, "", location.pathname); }
+  else { token = localStorage.getItem("wc_ops") || ""; }
+} catch (e) {}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+const fmt = v => v == null ? "—" : (Math.abs(v) >= 1000 ? Number(v).toLocaleString(undefined, {maximumFractionDigits: 2}) : Number(v).toPrecision(6).replace(/\.?0+$/, ""));
+const local = t => new Date(t * 1000 + 3 * 3600e3).toISOString().replace("T", " ").slice(0, 16);
+function tile(title, html, wide) { return `<section class="${wide ? "wide" : ""}"><h2>${esc(title)}</h2><div class="scroll">${html}</div></section>`; }
+
+function ladders(d) {
+  const items = (d.ladders || []).map(l => {
+    const buy = l.side === "BUY";
+    const rows = (l.targets || []).map((tp, i) => `<div class="row"><div><div class="lab">Stop Loss</div><div class="pill sl">${fmt(l.stop)}</div></div>
+      <div><div class="lab">Entry</div><div class="pill en">${fmt(l.entry)}</div></div>
+      <div><div class="lab">TP${i + 1}</div><div class="pill tp">${fmt(tp)}</div></div></div>`).join("");
+    return `<div class="lad"><div class="hd"><span><span class="side ${buy ? "up" : "down"}">${buy ? "▲ BUY" : "▼ SELL"}</span>
+      <span class="sym">${esc(String(l.symbol).replace("/", ""))}</span></span>
+      <span class="tag ${l.council ? "" : "rev"}">${l.council ? "Wildchance · council" : "under review"}</span></div>${rows}
+      <div class="src">${esc(l.source)} · ${local(l.t)}</div></div>`;
+  }).join("");
+  return tile("Signal ladders — council (group + bot) and under review (bot only)",
+    items ? `<div class="ladders">${items}</div>` : '<span class="muted">no ladders yet — the next council GO or shadow event appears here</span>', true);
+}
+function trackers(d) {
+  const st = {"COT watch (10 markets)": d.cot && d.cot.summary ? `${d.cot.summary.events} events · ${d.cot.summary.closed} graded` : "",
+              "COT focus bot (5 markets)": d.cot && d.cot.council ? d.cot.council.status : "",
+              "Gold forward desk (4 sections)": d.gold && d.gold.score_london ? `London ${d.gold.score_london.status} · yearly ${d.gold.score_yearly.status}` : "",
+              "Signal auditor": d.signals ? d.signals.headline : ""};
+  const rows = (d.trackers || []).map(t => `<tr><td>${esc(t.name)}</td><td>${esc(t.when)}</td><td>${esc(t.cmd)}</td><td>${esc(t.needs)}</td><td class="muted">${esc(st[t.name] || "")}</td></tr>`).join("");
+  return tile("What's running and where you see it",
+    `<table><tr><th>tracker</th><th>when (GMT+3)</th><th>command</th><th>needed before council review</th><th>now</th></tr>${rows}</table>
+     <div class="muted" style="margin-top:6px">None of these trackers trade: nothing reaches the council or the EA; TP cards and under-review ladders go to your private chat only.</div>`, true);
+}
+function fomc(d) { return tile("Pre-FOMC brief" + (d.fomc && d.fomc.today ? " — DECISION TODAY" : ""), `<pre>${esc((d.fomc || {}).text || "building…")}</pre>`, true); }
+function cot(d) {
+  const ms = (d.cot || {}).markets || [];
+  const rows = ms.map(m => `<tr><td>${esc(m.market)}</td><td>${m.index == null ? "—" : m.index.toFixed(0)}</td><td>${(m.box_pair || m.box) ? (m.box_pair || m.box).pos.toFixed(2) : "—"}</td><td>${esc(m.trade || "")}</td><td class="${m.event ? "up" : m.combo ? "up" : m.extreme ? "warn" : "muted"}">${m.event ? "🎯 event" : m.combo ? "combo" : m.extreme ? "extreme" : "—"}</td></tr>`).join("");
+  const c = (d.cot || {}).council || {};
+  return tile("COT watch + focus scoreboard", `<div>${esc(c.status || "")}${c.t != null ? " · t " + c.t : ""}</div>
+    <table><tr><th>mkt</th><th>COT</th><th>box</th><th>fade trade</th><th>state</th></tr>${rows}</table>`);
+}
+function gold(d) { return tile("Gold forward desk", `<pre>${esc((d.gold || {}).text || "—")}</pre>`); }
+function signals(d) {
+  const s = d.signals || {};
+  const rows = (s.open || []).map(r => `<tr><td>${esc(r.symbol)}</td><td class="${r.side === "BUY" ? "up" : "down"}">${esc(r.side)}</td><td>${fmt(r.entry)}</td><td>${fmt(r.stop)}</td><td>${(r.hits || []).map(h => "TP" + h.tp).join(" ") || "—"}</td></tr>`).join("");
+  return tile("Live signals (audited)", `<div>${esc(s.headline || "")}</div><table><tr><th>pair</th><th>side</th><th>entry</th><th>stop</th><th>hits</th></tr>${rows}</table>`);
+}
+function checklist(d) {
+  const rows = (d.checklist || []).map(c => `<tr><td>${esc(c.icon)}</td><td>${esc(c.name)}</td><td class="muted">${esc(c.detail)}</td></tr>`).join("");
+  return tile("Morning checklist", rows ? `<table>${rows}</table>` : '<span class="muted">—</span>');
+}
+async function load() {
+  try {
+    const r = await fetch("/terminal/vip/data", {headers: {"X-Ops-Token": token}});
+    if (!r.ok) throw new Error(r.status === 401 ? "private desk — open /terminal/vip?token=YOUR_OPS_TOKEN once" : "HTTP " + r.status);
+    const d = await r.json();
+    document.getElementById("asof").textContent = "as of " + d.as_of.replace("T", " ").slice(0, 16) + " UTC · refreshes every 5 min";
+    document.getElementById("grid").innerHTML = [ladders(d), trackers(d), fomc(d), signals(d), cot(d), gold(d), checklist(d)].join("");
+  } catch (e) {
+    document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
+  }
+}
+load();
+setInterval(load, 300000);
+</script>
+</body>
+</html>

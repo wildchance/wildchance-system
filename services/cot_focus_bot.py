@@ -210,7 +210,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
             if not touched and b.get("stop") and live:
                 touched = (live <= b["stop"]) if b["side"] == "BUY" else (live >= b["stop"])
             path = after + ([(today, live, live, live, live)] if live else [])   # a live-only touch counts too
-            for h in tp_hits(b, path):
+            for h in (tp_hits(b, path) if notify else []):      # a /focus look never claims a TP card
                 if h["tp"] in [x["tp"] for x in b.get("tp_hits") or []]:
                     continue
                 b.setdefault("tp_hits", []).append(h)          # claimed in the book BEFORE the card goes out
@@ -231,7 +231,8 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
         markets.append(a)
     if changed:
         await data_store.put(cw.KEY_BOOK, book)
-    await data_store.put(KEY_LAST, prev)
+    if notify:                                                    # a /focus look must not swallow primed alerts
+        await data_store.put(KEY_LAST, prev)
     rep = {"asof": today.isoformat(), "t": time.time(), "markets": markets, "scoreboard": scoreboard(book), "news": news}
     rep["text"] = text(rep)
     if notify and news:

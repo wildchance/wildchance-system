@@ -367,6 +367,13 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/fomc-brief")
+async def fomc_brief(notify: bool = False, force: bool = False):
+    """Pre-FOMC brief: one line per market (Elliott bias, Fed odds, COT, events) — sent on decision mornings."""
+    from services import fomc_brief as fb
+    return await fb.run(notify=notify, force=force)
+
+
 @router.get("/fed-policy")
 async def fed_policy_view():
     """Fed-policy filter for FX level breaks: last change, 90-day window, next decision, odds."""
