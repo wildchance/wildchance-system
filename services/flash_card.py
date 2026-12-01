@@ -15,6 +15,7 @@ FLASH_CHAT_ID (group to post to; defaults to TELEGRAM_CHAT_ID), FLASH_CARDS
 from __future__ import annotations
 
 import datetime as dt
+import re
 import time
 import io
 from typing import Dict, Optional
@@ -175,7 +176,8 @@ async def send_owner_card(symbol: str, side: str, open_price: float, close_price
         return {"sent": False, "reason": "flash cards are winners only"}
     png = render(symbol, side, open_price, close_price, when)
     cap = f"{note}\n" + caption(symbol, side, open_price, close_price)
-    name = f"wildchance-{symbol.replace('/', '')}-{side.lower()}-{note.split()[0].strip('*').lower() or 'card'}.png"
+    tag = re.search(r"TP\d", note)
+    name = f"wildchance-{symbol.replace('/', '')}-{side.lower()}-{(tag.group(0).lower() if tag else 'card')}.png"
     try:
         async with httpx.AsyncClient(timeout=20) as c:
             p = await c.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
