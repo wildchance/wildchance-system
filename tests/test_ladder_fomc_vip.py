@@ -115,3 +115,20 @@ def test_ladder_command_uses_the_tracked_signal_and_the_same_key(monkeypatch):
     assert "Ladder sent" in out and "group ✅" in out
     out = _run(hh._ladder_text(["EURUSD", "SELL", "1.09", "1.08", "1.07"]))   # stop on the wrong side
     assert "losing side" in out
+
+
+def test_ladder_command_matches_with_or_without_slash(monkeypatch):
+    from handlers import hub_handler as hh
+    from services import signal_tracker
+    sent = []
+
+    async def load():
+        return [{"symbol": "CADCHF", "side": "SELL", "entry": 0.58868, "stop": 0.5909, "targets": [0.58646],
+                 "source": "sniper+z", "result": "open", "sent_at": 1}]
+
+    async def send(*a, **k):
+        sent.append(a)
+        return {"sent": True, "group": True, "owner": True}
+    monkeypatch.setattr(signal_tracker, "_load", load)
+    monkeypatch.setattr(signal_ladder, "send", send)
+    assert "Ladder sent" in _run(hh._ladder_text(["CAD/CHF"])) and sent
