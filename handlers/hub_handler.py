@@ -1382,6 +1382,16 @@ async def _ladder_text(args):
 
 
 HANDLERS["ladder"] = _owner_cmd(_ladder_text)
+
+
+async def _odds_text(args):
+    """/odds — Kalshi + Polymarket: Fed odds and market-moving sentiment mapped to our assets."""
+    from services import prediction_markets
+    return (await prediction_markets.run())["text"]
+
+
+HANDLERS["odds"] = _owner_cmd(_odds_text)
+OWNER_COMMANDS += [("odds", "Prediction markets (Kalshi + Polymarket): Fed odds, sentiment tilts vs our trend (owner)")]
 OWNER_COMMANDS += [("ladder", "Send a signal ladder now: /ladder CADCHF (latest signal) or /ladder PAIR SIDE ENTRY STOP TP1,TP2,TP3 (owner)")]
 OWNER_COMMANDS += [("fomc", "Pre-FOMC brief: per market Elliott bias, Fed odds, COT, events (owner; auto on decision mornings)")]
 OWNER_COMMANDS += [("fed", "Fed-policy filter: last change, 90-day window, next FOMC, FX break odds with / against (owner)")]

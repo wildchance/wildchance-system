@@ -367,6 +367,14 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/prediction-markets")
+async def prediction_markets(notify: bool = False):
+    """Kalshi + Polymarket sentiment: Fed odds, theme markets mapped to our assets, tilts vs the system trend."""
+    from services import prediction_markets as pm
+    rep = await pm.run(notify=notify)
+    return {k: rep.get(k) for k in ("fed", "tilts", "movers", "n_relevant", "news", "text")}
+
+
 @router.get("/fomc-brief")
 async def fomc_brief(notify: bool = False, force: bool = False):
     """Pre-FOMC brief: one line per market (Elliott bias, Fed odds, COT, events) — sent on decision mornings."""

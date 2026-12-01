@@ -52,6 +52,8 @@ TRACKERS = [  # owner's audit table (times in GMT+3, the owner's clock)
     {"name": "Fed-policy line", "when": "on every FX yearly-zone card", "cmd": "/fed", "needs": "information only"},
     {"name": "Signal auditor", "when": "every 15 minutes", "cmd": "/audit", "needs": "—"},
     {"name": "Pre-FOMC brief", "when": "09:35 GMT+3 on Fed decision days", "cmd": "/fomc", "needs": "information only"},
+    {"name": "Prediction markets (Kalshi + Polymarket)", "when": "every 2 hours (:17)", "cmd": "/odds",
+     "needs": "information only (snapshots for a future test)"},
 ]
 
 
@@ -84,8 +86,11 @@ async def vip_data() -> dict:
         got = await asyncio.gather(*[_safe(f, None, 8) for f in fs])
         return [c for c in [got[0], got[1], mc_._td()] + list(got[2:]) if c]
     # side by side, each capped — one cold source must not push the page past the 20 s slow mark
-    g, fb, checks = await asyncio.gather(_safe(gold_forward.run(notify=False), {}, 12),   # a look: never claims
-                                         _safe(fomc_brief.build(), {}, 12), _safe(_checks(), [], 12))
+    from services import prediction_markets as pm_
+    g, fb, checks, odds = await asyncio.gather(_safe(gold_forward.run(notify=False), {}, 12),   # looks: never claim
+                                               _safe(fomc_brief.build(), {}, 12), _safe(_checks(), [], 12),
+                                               _safe(pm_.run(notify=False), {}, 12))
+    out["odds"] = {"text": (odds or {}).get("text"), "fed": (odds or {}).get("fed")}
     g, fb = g or {}, fb or {}
     out["gold"] = {k: g.get(k) for k in ("score_london", "score_yearly", "score_turtle")} | {
         "text": g.get("text"), "gs": g.get("gs")}
