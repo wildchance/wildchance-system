@@ -185,7 +185,8 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
             if not touched and b.get("stop") and live:
                 touched = (live <= b["stop"]) if b["side"] == "BUY" else (live >= b["stop"])
             if touched:
-                book[open_i] = cw.grade(b, price, after or [(today, price, price, price, price)])
+                path = after + ([(today, live, live, live, live)] if live else [])   # a live-only touch counts too
+                book[open_i] = cw.grade(b, price, path)
                 g = book[open_i]
                 news.append(f"🔴 {m}: {b['side']} {symbol} stopped — {g.get('r', -1):+}R ({g['ret_pct']:+}%)")
                 changed, open_i = True, None
