@@ -41,6 +41,7 @@ def is_stock(symbol: str) -> bool:
     s = symbol.upper().replace("/", "")
     return s.isalpha() and len(s) <= 5 and not is_index(s)
 BTC_CONTRACT_SIZE = float(_config("BTC_CONTRACT_SIZE", default="1"))
+XAG_CONTRACT_SIZE = float(_config("XAG_CONTRACT_SIZE", default="5000"))   # oz per standard silver lot
 
 
 def pip_value_per_lot(symbol: str, price: Optional[float] = None) -> Optional[float]:
@@ -53,6 +54,8 @@ def pip_value_per_lot(symbol: str, price: Optional[float] = None) -> Optional[fl
     s = symbol.upper().replace("/", "")[:6]
     if s.startswith(("BTC", "XBT")):                       # 1 lot = N coins, pip = $1
         return BTC_CONTRACT_SIZE * BTC_PIP
+    if s.startswith("XAG"):                                # 5,000 oz × $0.01 = $50 per pip per lot
+        return XAG_CONTRACT_SIZE * 0.01
     if s.endswith("USD"):
         return 10.0
     if s.startswith("USD") and price:
@@ -69,6 +72,8 @@ def pip_size(symbol: str) -> Optional[float]:
         return 0.01
     if s.startswith(("XAU", "GOLD")):
         return 0.1
+    if s.startswith(("XAG", "SILVER")):                   # silver quotes to 3 decimals: 1 pip = $0.01
+        return 0.01
     if s.startswith(("BTC", "XBT")):
         return BTC_PIP
     if len(s) >= 6 and s[3:6] == "JPY":

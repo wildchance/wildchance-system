@@ -159,3 +159,11 @@ def test_tp_cards_go_to_the_owner_once(monkeypatch):
     assert [(s, c) for s, c, _ in sent] == [("XAG/USD", 43.0), ("XAG/USD", 44.0)]
     assert "TP1 (+1R)" in sent[0][2] and "shadow" in sent[0][2]
     assert [h["tp"] for h in store[cw.KEY_BOOK][0]["tp_hits"]] == [1, 2] and store[cw.KEY_BOOK][0]["status"] == "open"
+
+
+def test_silver_pips_and_pip_value():
+    from propfirm.target_lots import pip_size, pip_value_per_lot
+    from services import flash_card
+    assert pip_size("XAG/USD") == 0.01 and pip_value_per_lot("XAGUSD") == 50.0
+    assert flash_card.pips("XAG/USD", "BUY", 42.918, 44.793) == 187.5
+    assert pip_size("XAU/USD") == 0.1 and pip_value_per_lot("XAU/USD") == 10.0          # gold unchanged
