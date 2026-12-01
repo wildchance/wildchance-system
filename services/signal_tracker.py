@@ -145,6 +145,49 @@ def parse_add(args: List[str]) -> Dict:
             "hold_h": 14 * 24}
 
 
+FILL_TOL_R = float(config("TRACK_FILL_TOL_R", default="0.1"))
+
+
+def near_miss(s: Dict) -> Optional[str]:
+    """'TP2 missed by 3.1 pips (best 0.54122)' — the next target the trade got closest to."""
+    if s.get("mfe") is None or not s.get("targets"):
+        return None
+    k = len(s.get("hits") or [])
+    if k >= len(s["targets"]):
+        return None
+    t = s["targets"][k]
+    gap = abs(_pips(s["symbol"], s["side"], s["mfe"], t))
+    return f"TP{k + 1} missed by {gap:.1f} pips (best {s['mfe']:g})"
+
+
+def force_fill(r: Dict) -> Dict:
+    """Owner override: this signal counts as filled at its entry (the card was valid where it was
+    sent); replay from send time — TP cards already posted are not re-posted."""
+    r.update(pending=False, filled=True, fillcheck=False, fillchecked=True, forced_fill=True, hits=[],
+             stop_now=r["stop"], last_ts=r["sent_at"] - 300, result="open", pips=None, closed_at=None, rescored=True)
+    r.setdefault("carded", [])
+    return r
+
+
+# Owner override, 1 Dec 2026: NZD/USD counts as filled at 0.54552 (TP1 hit, TP2 nearly).
+FORCE = [{"key": "nzdusd-2026-11-30", "symbol": "NZD/USD", "side": "SELL", "entry": 0.54552, "stop": 0.54784}]
+
+
+def force_known(rows: List[Dict]) -> int:
+    n = 0
+    for f in FORCE:
+        if any(r.get("force_key") == f["key"] for r in rows):
+            continue
+        cand = [r for r in rows if r["symbol"] == f["symbol"] and r["side"] == f["side"]
+                and abs(r["entry"] - f["entry"]) <= 1e-5 and abs(r["stop"] - f["stop"]) <= 1e-5
+                and r.get("result") in ("open", "unfilled")]
+        if cand:
+            r = min(cand, key=lambda x: x["sent_at"])
+            force_fill(r)["force_key"] = f["key"]
+            n += 1
+    return n
+
+
 def refill(rows: List[Dict]) -> int:
     """Open records written before real-fill tracking assumed a fill at send time (NZD/USD sell
     limit 0.54552, never filled on the account). Replay each once with the fill rule."""
@@ -307,13 +350,16 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
         s["last_ts"] = b["ts"] + 1
         hi, lo = b["high"], b["low"]
         if not s["filled"]:
-            if (sgn < 0 and hi >= s["entry"]) or (sgn > 0 and lo <= s["entry"]):
+            tol = FILL_TOL_R * abs(s["entry"] - s["stop"])        # within 0.1R of the entry (spread) = filled
+            if (sgn < 0 and hi >= s["entry"] - tol) or (sgn > 0 and lo <= s["entry"] + tol):
                 s["filled"] = True
                 events.append({"kind": "filled"})
             else:
                 continue
         adverse = lo if sgn > 0 else hi
         favour = hi if sgn > 0 else lo
+        if s.get("mfe") is None or (favour - s["mfe"]) * sgn > 0:
+            s["mfe"] = favour                                       # best price reached (near-miss study)
         if (adverse - s["stop_now"]) * sgn <= 0:                       # stop (or breakeven) reached
             if s["hits"]:
                 s["result"], close = "win", s["stop_now"]              # TP1 banked, rest at entry
@@ -387,6 +433,7 @@ async def _check() -> Dict:
     dups += repip(rows)                        # one-off: TP1-then-BE wins booked at 0 pips → banked share
     dups += refill(rows)                       # one-off: open records from before real-fill tracking
     dups += seed_missing(rows)                 # one-off: cards that were sent but never recorded
+    dups += force_known(rows)                  # owner overrides: count these signals as filled
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
@@ -505,8 +552,11 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
         hits = ",".join(f"TP{h['tp']}" for h in r.get("hits") or [])
         if r["result"] == "open" and r.get("hits"):
             hits += f" (banked {banked_pips(r):+} pips)"
-        if r.get("rescored"):
+        if r.get("rescored") and r.get("old_result"):
             state += f" · re-scored (was {r.get('old_result')} {r.get('old_pips')})"
+        nm = near_miss(r)
+        if nm and r["result"] in ("open", "win", "breakeven"):
+            state += f" · {nm}"
         lines.append(f"{icon.get(r['result'], '•')} {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
                      f"· {state}" + (f" · {hits}" if hits else "")
                      + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}")
