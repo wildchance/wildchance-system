@@ -114,7 +114,7 @@ def rescore(rows: List[Dict], now: Optional[float] = None, days: float = 14) -> 
     now = now or time.time()
     n = 0
     for r in rows:
-        if r.get("rescored") or str(r.get("source", "")).split("+")[0] != "sniper":
+        if r.get("rescored") or r.get("manual") or str(r.get("source", "")).split("+")[0] != "sniper":
             continue
         if now - r.get("sent_at", 0) > days * 86400 or not cut_by_time(r):
             continue
@@ -180,11 +180,81 @@ def force_known(rows: List[Dict]) -> int:
             continue
         cand = [r for r in rows if r["symbol"] == f["symbol"] and r["side"] == f["side"]
                 and abs(r["entry"] - f["entry"]) <= 1e-5 and abs(r["stop"] - f["stop"]) <= 1e-5
-                and r.get("result") in ("open", "unfilled")]
+                and r.get("result") in ("open", "unfilled") and not r.get("manual")]
         if cand:
             r = min(cand, key=lambda x: x["sent_at"])
             force_fill(r)["force_key"] = f["key"]
             n += 1
+    return n
+
+
+def find(rows: List[Dict], ref: str, states=("open",)) -> Optional[Dict]:
+    """A record by short id (first 6+ chars) or by market (latest in ``states``)."""
+    ref = ref.strip()
+    by_id = [r for r in rows if len(ref) >= 6 and str(r.get("id", "")).startswith(ref.lower())]
+    if by_id:
+        return by_id[0]
+    want = ref.upper().replace("/", "")
+    cand = [r for r in rows if r["symbol"].replace("/", "") == want and r.get("result") in states]
+    return max(cand, key=lambda x: x["sent_at"]) if cand else None
+
+
+def mark_tp(r: Dict, n: int, now: Optional[float] = None) -> Dict:
+    """Owner audit: targets 1..n were hit. Filled, stop at breakeven, no flash card, never reset."""
+    now = now or time.time()
+    n = max(0, min(n, len(r.get("targets") or [])))
+    r.update(filled=True, pending=False, manual=True, fillcheck=False, fillchecked=True, rescored=True)
+    r["hits"] = [{"tp": i + 1, "price": r["targets"][i], "ts": now} for i in range(n)]
+    r.setdefault("carded", [])
+    r["carded"] = sorted(set(r["carded"]) | set(range(1, n + 1)))
+    if n:
+        r["stop_now"] = r["entry"]
+    if n and n >= len(r["targets"]):
+        r.update(result="win", pips=realised_pips(r, r["targets"][-1]), closed_at=now)
+    return r
+
+
+def mark_close(r: Dict, how: str, pips: Optional[float] = None, now: Optional[float] = None) -> Dict:
+    """Owner audit: close as win / loss / be (pips optional: stop distance for a loss, banked for BE)."""
+    now = now or time.time()
+    how = how.lower()
+    r.update(manual=True, filled=True, pending=False, closed_at=now)
+    if how in ("loss", "l", "sl"):
+        r.update(result="loss", hits=r.get("hits") or [],
+                 pips=pips if pips is not None else round(_pips(r["symbol"], r["side"], r["entry"], r["stop"]), 1))
+    elif how in ("be", "breakeven"):
+        r.update(result="win" if r.get("hits") else "breakeven",
+                 pips=pips if pips is not None else realised_pips(r, r["entry"]))
+    else:
+        r.update(result="win", pips=pips if pips is not None else realised_pips(r, r["entry"]))
+    return r
+
+
+# Owner's audited ledger, 1 Dec 2026 (every setup sent since last week, checked on the charts).
+LEDGER = [{"key": "ledger-eurnzd-tp1", "symbol": "EUR/NZD", "side": "BUY", "entry": 2.00149, "tp": 1},
+          {"key": "ledger-nzdusd-tp1", "symbol": "NZD/USD", "side": "SELL", "entry": 0.54552, "tp": 1}]
+
+
+LEDGER_BEFORE = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc).timestamp()   # only the audited trades
+
+
+def apply_ledger(rows: List[Dict]) -> int:
+    """Audited TP hits recorded once — they hold even while price data for the market is missing."""
+    n = 0
+    for e in LEDGER:
+        if any(e["key"] in (r.get("ledger") or []) for r in rows):
+            continue
+        cand = [r for r in rows if r["symbol"] == e["symbol"] and r["side"] == e["side"]
+                and abs(r["entry"] - e["entry"]) <= 1e-5 and r.get("result") in ("open", "unfilled")
+                and r["sent_at"] < LEDGER_BEFORE]
+        if not cand:
+            continue
+        r = max(cand, key=lambda x: x["sent_at"])
+        if len(r.get("hits") or []) < e["tp"]:
+            mark_tp(r, e["tp"])
+        r["result"] = "open" if len(r["hits"]) < len(r["targets"]) else r["result"]
+        r.setdefault("ledger", []).append(e["key"])
+        n += 1
     return n
 
 
@@ -193,7 +263,7 @@ def refill(rows: List[Dict]) -> int:
     limit 0.54552, never filled on the account). Replay each once with the fill rule."""
     n = 0
     for r in rows:
-        if r.get("result") != "open" or r.get("fillchecked") or r.get("pending") or "hold_h" in r:
+        if r.get("result") != "open" or r.get("fillchecked") or r.get("pending") or "hold_h" in r or r.get("manual"):
             continue                                   # newer records decided the fill when they were recorded
         r.update(fillchecked=True, fillcheck=True, hits=[], stop_now=r["stop"], last_ts=r["sent_at"] - 300,
                  rescored=True)
@@ -410,6 +480,7 @@ def _bars_ts(bars: List[Dict]) -> List[Dict]:
 
 
 _check_lock = None
+LAST_CHECK: Dict[str, Dict] = {}               # per market: bars the last check got (0 = data gap)
 _last_fetch: Dict[str, float] = {}
 FETCH_EVERY_S = 14 * 60                    # one 15-min-bar fetch per open market per bar
 
@@ -434,6 +505,7 @@ async def _check() -> Dict:
     dups += refill(rows)                       # one-off: open records from before real-fill tracking
     dups += seed_missing(rows)                 # one-off: cards that were sent but never recorded
     dups += force_known(rows)                  # owner overrides: count these signals as filled
+    dups += apply_ledger(rows)                 # owner's audited TP hits (hold without price data)
     open_rows = [r for r in rows if r["result"] == "open"]
     by_sym: Dict[str, List[Dict]] = {}
     for r in open_rows:
@@ -455,6 +527,7 @@ async def _check() -> Dict:
             from services import errors
             errors.swallow(f"signal_tracker.check bars {sym}", e)
             bars = []
+        LAST_CHECK[sym] = {"t": time.time(), "interval": interval, "bars": len(bars)}
         if not bars:
             continue
         for s in sigs:
@@ -538,10 +611,11 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
     recent = sorted([r for r in rows if r.get("sent_at", 0) >= now - days * 86400],
                     key=lambda r: r["sent_at"])
     s = summarise([r for r in rows if r.get("sent_at", 0) >= now - days * 86400])
-    lines = [f"📋 Signals, last {days} days: {len(recent)} · open {s['open']} · W {s['wins']} / L {s['losses']} / "
-             f"BE {s['breakeven']} · unfilled {s['unfilled']} · {s['pips']:+} pips"
+    lines = [f"📋 Signals, last {days} days: {len(recent)} · open {s['open']} (past TP1 {s['running_tp']}) · "
+             f"W {s['wins']} / L {s['losses']} / BE {s['breakeven']} · TP hits {s['tp_hits']} · unfilled {s['unfilled']} · "
+             f"{s['pips']:+} pips"
              + (f" · win rate {s['win_rate_pct']}%" if s.get("win_rate_pct") is not None else "")]
-    icon = {"open": "🟡", "win": "✅", "loss": "❌", "breakeven": "➖", "unfilled": "⌛", "duplicate": "♊"}
+    icon = {"open": "🟡", "win": "✅", "loss": "❌", "breakeven": "➖", "unfilled": "⌛", "duplicate": "♊", "void": "🚫"}
     for r in recent[-25:]:
         when = time.strftime("%d %b %H:%M", time.gmtime(r["sent_at"]))
         state = r["result"]
@@ -557,9 +631,16 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
         nm = near_miss(r)
         if nm and r["result"] in ("open", "win", "breakeven"):
             state += f" · {nm}"
-        lines.append(f"{icon.get(r['result'], '•')} {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
+        lines.append(f"{icon.get(r['result'], '•')} `{str(r.get('id', ''))[:6]}` {when} {r['symbol']} {r['side']} @ {r['entry']:g} SL {r['stop']:g} "
                      f"· {state}" + (f" · {hits}" if hits else "")
-                     + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}")
+                     + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}"
+                     + (" · ✍️ audited" if r.get("manual") else ""))
+    gaps = [f"{k} {v['bars']} bars ({v['interval']})" for k, v in LAST_CHECK.items()
+            if v["bars"] == 0 and now - v["t"] < 3600]
+    if gaps:
+        lines.append("⚠️ No bars on the last check for: " + ", ".join(gaps) + " — those trades can't move until data "
+                     "arrives (EA sync key / free pool). Use /signal tp or /signal close to record them.")
+    lines.append("Fix a record: /signal tp ID|PAIR N · /signal close ID|PAIR win|loss|be [pips] · /signal void ID")
     return "\n".join(lines)
 
 
@@ -577,6 +658,7 @@ def summarise(rows: List[Dict]) -> Dict:
     return {"signals": len(rows), "open": sum(1 for r in rows if r["result"] == "open"),
             "unfilled": sum(1 for r in rows if r["result"] == "unfilled"),
             "running_tp": sum(1 for r in rows if r["result"] == "open" and r.get("hits")),
+            "tp_hits": sum(len(r.get("hits") or []) for r in rows if r["result"] in ("open", "win", "breakeven")),
             "banked_open_pips": round(sum(banked_pips(r) for r in rows if r["result"] == "open" and r.get("hits")), 1),
             "closed": len(done), "wins": len(w), "losses": len(l_), "breakeven": len(be),
             "win_rate_pct": round(100 * len(w) / decided, 1) if decided else None,

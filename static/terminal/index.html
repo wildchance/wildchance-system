@@ -93,7 +93,7 @@ function liveTrades(d) {
 function results(d) {
   const s = d.signal_stats || {}, by = Object.entries(s.by_source || {});
   const rows = by.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num up">${v.win}</td><td class="num down">${v.loss}</td><td class="num muted">${v.breakeven}</td><td class="num ${cls(v.pips)}">${fmt(v.pips, 1)}</td></tr>`).join("");
-  return tile("Signals followed", `<div>${s.closed || 0} closed · win rate <b>${s.win_rate_pct ?? "—"}%</b> · <span class="${cls(s.pips)}">${fmt(s.pips, 1)} pips</span> · ${s.open || 0} open${s.running_tp ? ` · <span class="up">${s.running_tp} past TP1 (+${fmt(s.banked_open_pips, 1)} pips banked)</span>` : ""}${s.unfilled ? ` · ${s.unfilled} unfilled` : ""}</div>
+  return tile("Signals followed", `<div>${s.closed || 0} closed · win rate <b>${s.win_rate_pct ?? "—"}%</b> · <span class="${cls(s.pips)}">${fmt(s.pips, 1)} pips</span> · ${s.open || 0} open${s.running_tp ? ` · <span class="up">${s.running_tp} past TP1 (+${fmt(s.banked_open_pips, 1)} pips banked)</span>` : ""}${s.unfilled ? ` · ${s.unfilled} unfilled` : ""}${s.tp_hits ? ` · <span class="up">${s.tp_hits} TP hits</span>` : ""}</div>
     <table style="margin-top:6px"><tr><th>engine</th><th>W</th><th>L</th><th>BE</th><th>pips</th></tr>${rows || '<tr><td class="muted" colspan="5">no closed signals yet</td></tr>'}</table>`);
 }
 function regimes(d) {
