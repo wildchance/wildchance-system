@@ -1237,6 +1237,27 @@ async def _signals_text(args):
 async def _signal_cmd(args):
     """/signal add … — add a card that went out but was never tracked; it is replayed from its time."""
     from services import signal_tracker
+    if args and args[0].lower() in ("tp", "close", "void") and len(args) > 1:   # owner audit of the ledger
+        rows = await signal_tracker._load()
+        act = args[0].lower()
+        r = signal_tracker.find(rows, args[1], ("open", "unfilled", "win", "loss", "breakeven") if act != "tp"
+                                else ("open", "unfilled"))
+        if not r:
+            return f"No matching signal for {args[1]} — see the IDs in /signals."
+        try:
+            if act == "tp":
+                signal_tracker.mark_tp(r, int(args[2]) if len(args) > 2 else 1)
+            elif act == "close":
+                signal_tracker.mark_close(r, args[2] if len(args) > 2 else "win",
+                                          float(args[3]) if len(args) > 3 else None)
+            else:
+                r.update(result="void", manual=True, closed_at=time.time())
+        except (ValueError, IndexError):
+            return "usage: /signal tp ID|PAIR N · /signal close ID|PAIR win|loss|be [pips] · /signal void ID"
+        await signal_tracker._save(rows)
+        hits = ",".join(f"TP{h['tp']}" for h in r.get("hits") or []) or "no TP"
+        return (f"✍️ {r['symbol']} {r['side']} @ {r['entry']:g}: {r['result']} · {hits}"
+                + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + " — saved, audited (never auto-reset).")
     if args and args[0].lower() == "fill" and len(args) > 1:     # /signal fill NZDUSD — owner override
         want = args[1].upper().replace("/", "")
         rows = await signal_tracker._load()
