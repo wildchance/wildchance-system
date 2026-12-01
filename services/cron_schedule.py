@@ -156,6 +156,7 @@ def jobs() -> List[Job]:
         Job("rr_weekly", NY, (12,), 25, ((G, "/ops/rr?notify=true"),), days=(6,)),   # Sunday, after the backtests
         Job("zone_watch", UTC, None, 7, ((G, "/ops/zones?notify=true"),)),            # hourly: yearly zones tapped?
         Job("level_radar", UTC, None, 12, ((G, "/ops/radar?notify=true"),)),          # hourly: fresh levels, wall updates
+        *[Job(f"signal_audit_{m:02d}", UTC, None, m, ((G, "/ops/signal-audit?notify=true"),)) for m in (9, 24, 39, 54)],
         Job("ea_watchdog", UTC, None, 3, ((G, "/ops/ea-watchdog?notify=true"),)),       # MT5 silent? (power cut, PC asleep)
         Job("ea_watchdog_half", UTC, None, 33, ((G, "/ops/ea-watchdog?notify=true"),)),
         Job("pairs_scan", UTC, (7,), 5, ((G, "/ops/pairs?notify=true"),), days=WEEKDAYS),

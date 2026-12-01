@@ -367,6 +367,13 @@ async def live_trades_view():
     return {**v, "text": live_trades.text(v)}
 
 
+@router.get("/signal-audit")
+async def signal_audit(notify: bool = False):
+    """Signal auditor: the ledger vs live prices and the EA account — what is off, right now."""
+    from services import signal_auditor as a
+    return await a.run(notify=notify)
+
+
 @router.get("/ea-watchdog")
 async def ea_watchdog(notify: bool = False):
     """Is MT5 talking? Alerts once when it goes silent in market hours, and when it is back."""
