@@ -229,6 +229,60 @@ async def walls_json(tf: str = "1h"):
     return await walls_data(tf)
 
 
+TICKER = OPTION_SYMS + ["EUR/NZD", "XAG/USD", "BTC/USD"]
+TICKER_TTL_S = 30
+_ticker_cache: dict = {}
+
+
+async def _free_values(sym: str, interval: str, n: int):
+    """EA bars, then the free pool — the ticker never spends TwelveData credits."""
+    from services import broker_feed
+    from services.price_pool import alt_values
+    for f in (broker_feed.td_values, alt_values):
+        try:
+            d = await f(sym, interval, n)
+        except Exception:
+            d = None
+        if d and d.get("values"):
+            return sorted(d["values"], key=lambda v: str(v["datetime"]))
+    return []
+
+
+def _quote(sym: str, intraday, daily) -> dict:
+    if not intraday:
+        return {"symbol": sym, "price": None}
+    last = float(intraday[-1]["close"])
+    today = str(intraday[-1]["datetime"])[:10]
+    prev = [float(v["close"]) for v in daily if str(v["datetime"])[:10] < today]
+    ref = prev[-1] if prev else float(intraday[0]["open"])
+    chg = last - ref
+    from services.signal_tracker import _pips
+    return {"symbol": sym, "price": last, "chg": round(chg, 6), "pct": round(100 * chg / ref, 2) if ref else None,
+            "pips": round(_pips(sym, "BUY", ref, last), 1) if "/" in sym else None}
+
+
+async def ticker_data() -> dict:
+    hit = _ticker_cache.get("v")
+    if hit and time.time() - hit[0] < TICKER_TTL_S:
+        return hit[1]
+
+    async def one(sym):
+        intra, daily = await asyncio.gather(_safe(_free_values(sym, "15min", 2), [], 6),
+                                            _safe(_free_values(sym, "1day", 3), [], 6))
+        return _quote(sym, intra, daily)
+    quotes = await asyncio.gather(*[one(s) for s in TICKER])
+    out = {"as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+           "quotes": [q for q in quotes if q.get("price") is not None]}
+    _ticker_cache["v"] = (time.time(), out)
+    return out
+
+
+@router.get("/ticker")
+async def ticker():
+    """Wall-street strip: last price + change vs the previous daily close, every asset we follow."""
+    return await ticker_data()
+
+
 @router.get("/data")
 async def data():
     return await build()
