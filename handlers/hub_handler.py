@@ -1298,6 +1298,19 @@ async def _audit_text(args):
     return (await signal_auditor.run())["text"]
 
 
+async def _cot_text(args):
+    """/cot — COT extremes + yearly box (shadow watch): every market's state and the event record."""
+    from services import cot_watch
+    c = await cot_watch.cached()
+    if not c["state"]:
+        c = await cot_watch.run()
+    return cot_watch.text(c["state"], c["book"])
+
+
+HANDLERS["cot"] = _owner_cmd(_cot_text)
+OWNER_COMMANDS += [("cot", "COT watch: crowd extremes + yearly box, 10 markets, shadow record (owner)")]
+
+
 HANDLERS["audit"] = _owner_cmd(_audit_text)
 OWNER_COMMANDS += [("audit", "Signal auditor: dashboard count + anything the ledger missed vs live prices / EA (owner)")]
 

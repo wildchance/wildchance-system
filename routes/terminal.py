@@ -64,6 +64,11 @@ async def rates_data() -> dict:
         v["cot"] = cot_history.board()
     except Exception:
         v["cot"] = []
+    try:
+        from services import cot_watch
+        v["cot_watch"] = await cot_watch.cached()
+    except Exception:
+        v["cot_watch"] = {}
     _rates_cache["v"] = (time.time(), v)
     return v
 
