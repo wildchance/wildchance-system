@@ -27,9 +27,10 @@ MARKETS = {"EUR": ("099741", "EUR/USD", False), "GBP": ("096742", "GBP/USD", Fal
            "CAD": ("090741", "USD/CAD", True), "AUD": ("232741", "AUD/USD", False),
            "NZD": ("112741", "NZD/USD", False), "XAU": ("088691", "XAU/USD", False),
            "XAG": ("084691", "XAG/USD", False), "CL": ("067651", "USOIL", False)}
-# what the 20-year backtest said per market for this exact rule (8-week edge, z units)
-HISTORY = {"JPY": "strongest (+0.41)", "CL": "+0.37, few trades", "CAD": "+0.22", "NZD": "+0.13", "XAG": "+0.13",
-           "AUD": "+0.08", "CHF": "≈ 0", "GBP": "≈ 0", "XAU": "−0.10", "EUR": "LOSES (−0.23) — euro crowds trend"}
+# 20-year result per market for this exact trade (backtest 4: stop beyond the quarterly box + 1 ATR, 8 weeks)
+HISTORY = {"JPY": "+1.68R/event (34)", "CL": "+1.93R (8, few)", "CAD": "+1.42R (24)", "NZD": "+1.04R (23)",
+           "XAG": "+1.65R (26; Yahoo data caveat)", "GBP": "+0.35R (24)", "CHF": "−0.02R (16)",
+           "AUD": "−0.18R (29)", "XAU": "−0.28R (21)", "EUR": "−0.27R (14) — euro crowds trend"}
 
 
 def cftc_rows(raw: List[Dict]) -> List[Dict]:
@@ -105,9 +106,50 @@ def assess(market: str, rows: List[Dict], bars: List[tuple], today: dt.date) -> 
             "box": bp, "box_pair": box_position(bars, today) if inv else bp, "combo": outside, "event": bool(first and outside), "history": HISTORY.get(market)}
 
 
-def grade(entry: Dict, price: float) -> Dict:
+def quarter_box(bars: List[tuple], on: dt.date) -> Optional[Dict]:
+    """Body of the quarter's first monthly candle (Jan/Apr/Jul/Oct); in that month itself the previous
+    quarter's (the month has not closed yet)."""
+    qm = 3 * ((on.month - 1) // 3) + 1
+    y, m = on.year, qm
+    if on.month == qm:
+        m, y = (qm - 3, y) if qm > 1 else (10, y - 1)
+    mb = [b for b in bars if b[0].year == y and b[0].month == m]
+    if len(mb) < 15 or mb[-1][4] == mb[0][1]:
+        return None
+    return {"low": min(mb[0][1], mb[-1][4]), "high": max(mb[0][1], mb[-1][4]), "month": f"{y}-{m:02d}"}
+
+
+def atr20(bars: List[tuple]) -> Optional[float]:
+    if len(bars) < 22:
+        return None
+    trs = [max(b[2], a[4]) - min(b[3], a[4]) for a, b in zip(bars[-21:-1], bars[-20:])]
+    return sum(trs) / len(trs)
+
+
+def trade_plan(side: str, entry: float, qb: Optional[Dict], atr: Optional[float]) -> Optional[Dict]:
+    """Backtest 4's structure: stop beyond the quarterly box by 1 × ATR20; hold 8 weeks (1R = entry − stop).
+    2006–2026: +0.76R per event (t 3.2), out-of-sample +0.56R; robust from 0.5 to 2 ATR and 4 to 13 weeks."""
+    if not qb or not atr:
+        return None
+    stop = (min(entry, qb["low"]) - atr) if side == "BUY" else (max(entry, qb["high"]) + atr)
+    r = abs(entry - stop)
+    return {"stop": stop, "risk": r, "quarter_box": qb} if r > 0 else None
+
+
+def grade(entry: Dict, price: float, after: Optional[List[tuple]] = None) -> Dict:
+    """Close the shadow trade: −1R if any daily bar since entry touched the stop, else at ``price``."""
     sgn = 1 if entry["side"] == "BUY" else -1
-    return {**entry, "status": "closed", "exit": price, "ret_pct": round(100 * sgn * (price / entry["entry"] - 1), 2)}
+    exit_px, how = price, "8 weeks"
+    if entry.get("stop") and after:
+        for b in after:
+            if (b[3] <= entry["stop"]) if sgn > 0 else (b[2] >= entry["stop"]):
+                exit_px, how = entry["stop"], f"stopped {b[0].isoformat()}"
+                break
+    out = {**entry, "status": "closed", "exit": exit_px, "exit_how": how,
+           "ret_pct": round(100 * sgn * (exit_px / entry["entry"] - 1), 2)}
+    if entry.get("risk"):
+        out["r"] = round(sgn * (exit_px - entry["entry"]) / entry["risk"], 2)
+    return out
 
 
 async def _bars(symbol: str) -> List[tuple]:
@@ -130,9 +172,11 @@ def summary(book: List[Dict], focus: Optional[bool] = None) -> Dict:
         book = [b for b in book if (b.get("market") in FOCUS) == focus]
     closed = [b for b in book if b.get("status") == "closed"]
     rets = [b["ret_pct"] for b in closed]
+    rs = [b["r"] for b in closed if "r" in b]
     return {"events": len(book), "open": sum(b.get("status") == "open" for b in book), "closed": len(closed),
             "hit_pct": round(100 * sum(r > 0 for r in rets) / len(rets)) if rets else None,
-            "avg_ret_pct": round(sum(rets) / len(rets), 2) if rets else None, "review_at": 60}
+            "avg_ret_pct": round(sum(rets) / len(rets), 2) if rets else None,
+            "avg_r": round(sum(rs) / len(rs), 2) if rs else None, "review_at": 60}
 
 
 def text(state: Dict, book: List[Dict]) -> str:
@@ -153,7 +197,8 @@ def text(state: Dict, book: List[Dict]) -> str:
                      + (f" · {tag}" if tag else "") + f" · hist {m['history']}")
     opens = [b for b in book if b.get("status") == "open"]
     for b in opens:
-        lines.append(f"⏳ {b['side']} {b['symbol']} @ {b['entry']:g} since {b['entry_date']} · grade {b['exit_due']}")
+        lines.append(f"⏳ {b['side']} {b['symbol']} @ {b['entry']:g}" + (f" · stop {b['stop']:.5g}" if b.get("stop") else "")
+                     + f" since {b['entry_date']} · grade {b['exit_due']}")
     lines.append("Context only — not a signal. Combo = crowd extreme AND price outside the yearly box.")
     return "\n".join(lines)
 
@@ -171,17 +216,26 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
         markets.append(st)
         key = f"{m}:{st['report']}"
         if st["event"] and bars and not any(b["key"] == key for b in book):
+            plan = trade_plan(st["trade_side"], bars[-1][4], quarter_box(bars, today), atr20(bars)) or {}
             book.append({"key": key, "market": m, "symbol": symbol, "side": st["trade_side"], "report": st["report"],
                          "entry_date": today.isoformat(), "entry": bars[-1][4], "index": st["index"],
-                         "box_pos": st["box"]["pos"], "status": "open",
+                         "box_pos": st["box"]["pos"], "status": "open", **plan,
                          "exit_due": (today + dt.timedelta(days=HOLD_DAYS)).isoformat()})
-            news.append(f"🎯 New COT event: {st['trade']} @ {bars[-1][4]:g} — crowd {st['crowd']} (index "
-                        f"{st['index']:.0f}), box {st['box']['pos']:+.2f}. Shadow, graded {book[-1]['exit_due']}. "
-                        f"History for {m}: {st['history']}")
+            news.append(f"🎯 New COT event: {st['trade']} @ {bars[-1][4]:g}"
+                        + (f" · stop {plan['stop']:.5g} (quarterly box + 1 ATR)" if plan else "")
+                        + f" — crowd {st['crowd']} (index {st['index']:.0f}), yearly box {st['box']['pos']:+.2f}. "
+                        f"Shadow, graded {book[-1]['exit_due']}. History for {m}: {st['history']}")
         for i, b in enumerate(book):
-            if b["market"] == m and b.get("status") == "open" and today.isoformat() >= b["exit_due"] and bars:
-                book[i] = grade(b, bars[-1][4])
-                news.append(f"📏 COT event graded: {b['side']} {b['symbol']} {book[i]['ret_pct']:+}% after 8 weeks")
+            if b["market"] != m or b.get("status") != "open" or not bars:
+                continue
+            after = [x for x in bars if x[0].isoformat() > b["entry_date"]]
+            stopped = b.get("stop") and any((x[3] <= b["stop"]) if b["side"] == "BUY" else (x[2] >= b["stop"])
+                                            for x in after)
+            if stopped or today.isoformat() >= b["exit_due"]:
+                book[i] = grade(b, bars[-1][4], after)
+                g = book[i]
+                news.append(f"📏 COT event graded: {b['side']} {b['symbol']} {g['ret_pct']:+}%"
+                            + (f" ({g['r']:+}R)" if "r" in g else "") + f" — {g['exit_how']}")
     state = {"t": time.time(), "asof": today.isoformat(), "markets": markets}
     await data_store.put(KEY_STATE, state)
     await data_store.put(KEY_BOOK, book)

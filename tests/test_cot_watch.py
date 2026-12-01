@@ -44,7 +44,7 @@ def test_grade_and_summary():
     g = cw.grade(e, 1.078)
     assert g["status"] == "closed" and g["ret_pct"] == 2.0
     s = cw.summary([g, {"status": "open"}])
-    assert s == {"events": 2, "open": 1, "closed": 1, "hit_pct": 100, "avg_ret_pct": 2.0, "review_at": 60}
+    assert s == {"events": 2, "open": 1, "closed": 1, "hit_pct": 100, "avg_ret_pct": 2.0, "avg_r": None, "review_at": 60}
 
 
 def test_cftc_rows_parse():
@@ -69,3 +69,18 @@ def test_focus_five_tracked_separately():
     assert cw.summary(book, True)["avg_ret_pct"] == 3.0 and cw.summary(book, False)["avg_ret_pct"] == -1.0
     assert set(cw.FOCUS) == {"JPY", "CL", "CAD", "NZD", "XAG"}
     assert "Focus 5" in cw.text({"markets": []}, book)
+
+
+def test_quarterly_stop_plan_and_r_grading():
+    bars = [(dt.date(2026, 10, d), 1.0 + d / 1000, 1.0 + d / 1000 + .002, 1.0 + d / 1000 - .002, 1.0 + d / 1000 + .001)
+            for d in range(1, 31)]
+    qb = cw.quarter_box(bars + [(dt.date(2026, 11, 2), 1.05, 1.05, 1.05, 1.05)], dt.date(2026, 11, 20))
+    assert qb["month"] == "2026-10" and qb["low"] == 1.001 and qb["high"] == 1.031
+    assert cw.quarter_box(bars, dt.date(2026, 10, 20)) is None            # October still open → July box (absent)
+    plan = cw.trade_plan("BUY", 1.02, qb, 0.004)
+    assert round(plan["stop"], 3) == 0.997 and round(plan["risk"], 3) == 0.023
+    e = {"side": "BUY", "entry": 1.02, **plan, "status": "open"}
+    hit = cw.grade(e, 1.06, [(dt.date(2026, 12, 3), 1.01, 1.01, 0.996, 1.0)])
+    assert hit["r"] == -1.0 and hit["exit_how"].startswith("stopped")
+    ok = cw.grade(e, 1.066, [(dt.date(2026, 12, 3), 1.03, 1.04, 1.01, 1.03)])
+    assert ok["r"] == 2.0 and ok["exit_how"] == "8 weeks"
