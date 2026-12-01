@@ -94,3 +94,24 @@ def test_vip_page_public_shell_private_data():
     html = open(terminal._VIP_PAGE, encoding="utf-8").read()
     assert "WILDCHANCE VIP DESK" in html and "/terminal/vip/data" in html
     assert [t["cmd"] for t in terminal.TRACKERS] == ["/cot", "/focus", "/goldfwd", "/fed", "/audit", "/fomc"]
+
+
+def test_ladder_command_uses_the_tracked_signal_and_the_same_key(monkeypatch):
+    from handlers import hub_handler as hh
+    from services import signal_tracker
+    sent = []
+
+    async def load():
+        return [{"symbol": "CAD/CHF", "side": "SELL", "entry": 0.58868, "stop": 0.5909,
+                 "targets": [0.58646, 0.58424, 0.58359], "source": "sniper", "result": "open", "sent_at": 1}]
+
+    async def send(sym, side, e, sl, tps, src, council, key, note=None):
+        sent.append((sym, side, e, sl, tps, council, key))
+        return {"sent": True, "group": True, "owner": True}
+    monkeypatch.setattr(signal_tracker, "_load", load)
+    monkeypatch.setattr(signal_ladder, "send", send)
+    out = _run(hh._ladder_text(["CADCHF"]))
+    assert sent == [("CAD/CHF", "SELL", 0.58868, 0.5909, [0.58646, 0.58424, 0.58359], True, "sniper:CAD/CHF:SELL:0.58868")]
+    assert "Ladder sent" in out and "group ✅" in out
+    out = _run(hh._ladder_text(["EURUSD", "SELL", "1.09", "1.08", "1.07"]))   # stop on the wrong side
+    assert "losing side" in out
