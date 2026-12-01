@@ -26,7 +26,7 @@
 //|  MetaEditor (F7), run in the Strategy Tester, then a DEMO first.  |
 //+------------------------------------------------------------------+
 #property copyright "WildChance"
-#property version   "4.71"
+#property version   "4.72"
 
 #include <Trade\Trade.mqh>
 #include <Trade\PositionInfo.mqh>
@@ -220,6 +220,7 @@ ENUM_TIMEFRAMES g_sendTF[];
 datetime g_sentBar[];
 bool     g_sentInit[];
 datetime g_lastAcctPush=0, g_lastCalPush=0;
+double   g_lastBookSig=0;              // positions + pending orders fingerprint (push on change)
 datetime g_lastDealCheck=0, g_lastDealPush=0;
 string   g_sendStatus="OFF";
 
@@ -508,6 +509,61 @@ void PushClosedDeals()
       g_lastDealCheck = newest + 1;
       if(more) g_lastDealPush = 0;                        // next batch on the next timer tick
      }
+  }
+
+// Every open position + pending order on the ACCOUNT (EA and manual / phone trades alike),
+// so the app can follow real trades — not only the signals it sent.
+double BookSignature()
+  {
+   double sig = PositionsTotal()*1e6 + OrdersTotal()*1e9;
+   for(int i=PositionsTotal()-1; i>=0; i--)
+      if(posInfo.SelectByIndex(i))
+         sig += (double)(posInfo.Ticket() % 100000) + posInfo.StopLoss()*7 + posInfo.TakeProfit()*11 + posInfo.Volume()*13;
+   for(int i=OrdersTotal()-1; i>=0; i--)
+     {
+      ulong t = OrderGetTicket(i);
+      if(t>0) sig += (double)(t % 100000)*3 + OrderGetDouble(ORDER_PRICE_OPEN)*17 + OrderGetDouble(ORDER_SL)*19;
+     }
+   return sig;
+  }
+
+string BookJson()
+  {
+   string p = "\"positions\":[";
+   int n = 0;
+   for(int i=0; i<PositionsTotal() && n<25; i++)
+     {
+      if(!posInfo.SelectByIndex(i)) continue;
+      string sy = posInfo.Symbol();
+      int dg = (int)SymbolInfoInteger(sy, SYMBOL_DIGITS);
+      p += (n++ > 0 ? "," : "") + StringFormat("{\"ticket\":%I64u,\"symbol\":\"%s\",\"side\":\"%s\",\"volume\":%.2f,"
+             "\"entry\":%s,\"sl\":%s,\"tp\":%s,\"price\":%s,\"profit\":%.2f,\"swap\":%.2f,\"time\":%I64d,"
+             "\"magic\":%I64d,\"comment\":\"%s\"}",
+             posInfo.Ticket(), JsonSafe(sy), posInfo.PositionType()==POSITION_TYPE_BUY ? "BUY" : "SELL", posInfo.Volume(),
+             DoubleToString(posInfo.PriceOpen(),dg), DoubleToString(posInfo.StopLoss(),dg), DoubleToString(posInfo.TakeProfit(),dg),
+             DoubleToString(posInfo.PriceCurrent(),dg), posInfo.Profit(), posInfo.Swap(), (long)posInfo.Time() - ServerToUtcOffset(),
+             posInfo.Magic(), JsonSafe(posInfo.Comment()));
+     }
+   p += "],\"orders\":[";
+   n = 0;
+   for(int i=0; i<OrdersTotal() && n<25; i++)
+     {
+      ulong t = OrderGetTicket(i);
+      if(t==0) continue;
+      string sy = OrderGetString(ORDER_SYMBOL);
+      int dg = (int)SymbolInfoInteger(sy, SYMBOL_DIGITS);
+      ENUM_ORDER_TYPE ot = (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE);
+      string typ = ot==ORDER_TYPE_BUY_LIMIT ? "BUY LIMIT" : ot==ORDER_TYPE_SELL_LIMIT ? "SELL LIMIT" :
+                   ot==ORDER_TYPE_BUY_STOP ? "BUY STOP" : ot==ORDER_TYPE_SELL_STOP ? "SELL STOP" : "OTHER";
+      double bid = SymbolInfoDouble(sy, SYMBOL_BID);
+      p += (n++ > 0 ? "," : "") + StringFormat("{\"ticket\":%I64u,\"symbol\":\"%s\",\"type\":\"%s\",\"volume\":%.2f,"
+             "\"entry\":%s,\"sl\":%s,\"tp\":%s,\"price\":%s,\"time\":%I64d,\"magic\":%I64d}",
+             t, JsonSafe(sy), typ, OrderGetDouble(ORDER_VOLUME_CURRENT),
+             DoubleToString(OrderGetDouble(ORDER_PRICE_OPEN),dg), DoubleToString(OrderGetDouble(ORDER_SL),dg),
+             DoubleToString(OrderGetDouble(ORDER_TP),dg), DoubleToString(bid,dg),
+             (long)OrderGetInteger(ORDER_TIME_SETUP) - ServerToUtcOffset(), OrderGetInteger(ORDER_MAGIC));
+     }
+   return p + "]";
   }
 
 string JsonSafe(string s)
@@ -1801,19 +1857,22 @@ void PushData()
       if(PostJson("/bridge/bars", js)) { g_sentBar[k]=last; g_sentInit[k]=true; }
       else break;                                               // retry next timer tick
      }
-   if(leader && TimeCurrent() - g_lastAcctPush >= 60)
+   double bookSig = BookSignature();
+   if(leader && (TimeCurrent() - g_lastAcctPush >= 60 || (bookSig != g_lastBookSig && TimeCurrent() - g_lastAcctPush >= 5)))
      {
       g_lastAcctPush = TimeCurrent();
+      g_lastBookSig = bookSig;
       string js = StringFormat("{\"login\":%I64d,\"symbol\":\"%s\",\"preset\":\"%s\",\"phase\":%d,"
                                "\"balance\":%.2f,\"equity\":%.2f,\"initial\":%.2f,\"guard\":\"%s\","
                                "\"daily_floor\":%.2f,\"max_floor\":%.2f,\"target\":%.2f,"
                                "\"open_positions\":%d,\"lunar\":\"%s\",\"bb\":\"%s\","
-                               "\"trading_days\":%d,\"profitable_days\":%d,\"min_days\":%d}",
+                               "\"trading_days\":%d,\"profitable_days\":%d,\"min_days\":%d,",
                                AccountInfoInteger(ACCOUNT_LOGIN), sym, g_presetName, InpPhase,
                                AccountInfoDouble(ACCOUNT_BALANCE), AccountInfoDouble(ACCOUNT_EQUITY),
                                g_initialBalance, g_propStatus, g_dailyFloor, g_maxFloor, g_targetEq,
                                CountMagicPositions(), g_lunarPhaseName, g_bbStr,
                                g_tradeDays, g_profitDays, g_minDays);
+      js += "\"all_positions\":" + IntegerToString(PositionsTotal()) + "," + BookJson() + "}";
       PostJson("/bridge/account", js);
      }
   }
@@ -1889,7 +1948,7 @@ void SetVal(string key,string text,color clr=clrAqua)
 void UpdateHUD()
   {
    double eq=AccountInfoDouble(ACCOUNT_EQUITY);
-   SetVal("title",(MQLInfoInteger(MQL_DEBUG) ? "DEBUG RUN - attach from Navigator! " : "")+"v4.71 "+g_presetName+" P"+IntegerToString(InpPhase)+"  init "+DoubleToString(g_initialBalance,0),clrWhite);
+   SetVal("title",(MQLInfoInteger(MQL_DEBUG) ? "DEBUG RUN - attach from Navigator! " : "")+"v4.72 "+g_presetName+" P"+IntegerToString(InpPhase)+"  init "+DoubleToString(g_initialBalance,0),clrWhite);
    if(g_minDays > 0)
       SetVal("days", g_minDaysProfitable ?
              IntegerToString(g_profitDays)+"/"+IntegerToString(g_minDays)+" profitable (payout)" :

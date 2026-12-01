@@ -151,7 +151,7 @@ async def bars(body: BarsIn, background: BackgroundTasks,
 
 
 @router.post("/account")
-async def account(snapshot: Dict,
+async def account(snapshot: Dict, background: BackgroundTasks,
                   x_bridge_token: Optional[str] = Header(None)):
     await _auth(x_bridge_token)
     key = str(snapshot.get("login") or "default")
@@ -161,6 +161,9 @@ async def account(snapshot: Dict,
         await acct.note_peak(snapshot)                    # equity high-water mark → drawdown brake
     except Exception:
         pass
+    if "positions" in snapshot:                           # EA v4.72+: real positions → progress + milestones
+        from services import live_trades
+        background.add_task(live_trades.on_snapshot, _accounts[key])
     return {"ok": True}
 
 

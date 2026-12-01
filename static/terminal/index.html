@@ -72,6 +72,24 @@ function exposure(d) {
   const o = (d.open_signals || []).map(s => `<tr><td>${esc(s.symbol)}</td><td class="${s.side === "BUY" ? "up" : "down"}">${s.side}</td><td class="num">${fmt(s.entry, 5)}</td><td class="num">${fmt(s.stop, 5)}</td><td class="muted">${esc(s.source)}${(s.hits || []).length ? " · TP" + s.hits.length : ""}</td></tr>`).join("");
   return tile("Exposure & open signals", `<table>${rows || '<tr><td class="muted">flat</td></tr>'}</table><table style="margin-top:6px"><tr><th>pair</th><th>side</th><th>entry</th><th>stop</th><th>engine</th></tr>${o || '<tr><td class="muted" colspan="5">none open</td></tr>'}</table>`);
 }
+function liveTrades(d) {
+  const v = d.live_trades || {};
+  if (!v.live) return tile("Live trades (broker)", `<div class="muted">${esc(v.reason || "waiting for the EA (v4.72 + owner sync key) to push positions")}</div>`);
+  const pos = (v.positions || []).map(p => {
+    const r = p.r_now, stopTxt = p.at_be ? '<span class="up">BE</span>' : p.to_sl_r != null ? fmt(p.to_sl_r, 2) + "R" : '<span class="warn">no SL</span>';
+    return `<tr><td>${esc(p.market)}</td><td class="${p.side === "BUY" ? "up" : "down"}">${p.side} ${fmt(p.volume, 2)}</td>
+      <td class="num">${fmt(p.entry, 5)}</td><td class="num">${fmt(p.price, 5)}</td><td class="num ${cls(r)}">${r == null ? "—" : fmt(r, 2) + "R"}</td>
+      <td class="num ${cls(p.profit)}">$${fmt(p.profit, 2)}</td><td class="num">${stopTxt}</td>
+      <td class="muted">${(p.tp_hit || []).map(i => "TP" + i).join(" ") || "—"}${p.next_tp ? " → " + fmt(p.next_tp, 5) : ""}</td>
+      <td class="muted">${p.signal ? esc(p.signal.source) : "manual"}</td></tr>`;
+  }).join("");
+  const ord = (v.orders || []).map(o => `<tr><td>${esc(o.market)}</td><td class="${o.side === "BUY" ? "up" : "down"}">⏳ ${esc(o.type)} ${fmt(o.volume, 2)}</td>
+      <td class="num">${fmt(o.entry, 5)}</td><td class="num">${fmt(o.price, 5)}</td><td class="num muted" colspan="3">${o.dist_pct != null ? (o.dist_pct > 0 ? "+" : "") + fmt(o.dist_pct, 2) + "% to fill" : ""}</td>
+      <td class="${o.ran_without_fill ? "warn" : "muted"}" colspan="2">${o.ran_without_fill ? "🏃 move ran without fill" : "waiting"}</td></tr>`).join("");
+  return tile("Live trades (broker)", `<div class="muted">equity $${fmt(v.equity, 2)} · ${esc(String(v.as_of || "").slice(11, 16))} UTC</div>
+    <table style="margin-top:6px"><tr><th>pair</th><th>side</th><th>entry</th><th>now</th><th>R</th><th>P/L</th><th>stop</th><th>targets</th><th>from</th></tr>
+    ${pos + ord || '<tr><td class="muted" colspan="9">no open positions or pending orders</td></tr>'}</table>`);
+}
 function results(d) {
   const s = d.signal_stats || {}, by = Object.entries(s.by_source || {});
   const rows = by.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num up">${v.win}</td><td class="num down">${v.loss}</td><td class="num muted">${v.breakeven}</td><td class="num ${cls(v.pips)}">${fmt(v.pips, 1)}</td></tr>`).join("");
@@ -149,7 +167,7 @@ async function load() {
     document.getElementById("asof").textContent = "as of " + d.as_of.replace("T", " ").slice(0, 19) + " UTC · refreshes every 60 s";
     const v = d.macro && d.macro.vix, y = d.macro && d.macro.yields;
     document.getElementById("macro").textContent = (v ? `VIX ${v.close} (${v.regime})` : "") + (y ? ` · US10Y ${y.us10y}% · 2s10s ${y.curve_2s10s}` : "");
-    document.getElementById("grid").innerHTML = [edgefinder(d), strength(d), rotation(d), exposure(d), results(d), regimes(d),
+    document.getElementById("grid").innerHTML = [edgefinder(d), liveTrades(d), strength(d), rotation(d), exposure(d), results(d), regimes(d),
       walls(d), calendar(d), positioning(d), backtests(d), health(d), audit(d)].join("");
   } catch (e) {
     document.getElementById("grid").innerHTML = `<div class="err">${esc(e.message)}</div>`;
