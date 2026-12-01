@@ -313,7 +313,18 @@ async def _check() -> Dict:
                     if s.get("rescored") and time.time() - s["hits"][-1]["ts"] > 2 * 3600:
                         posted.append({"symbol": sym, "tp": e["tp"], "sent": False, "replayed": True})
                         continue                                 # a replayed old TP: recorded, no late flash card
-                    r = await post(s["symbol"], s["side"], s["entry"], e["price"], when)
+                    carded = s.setdefault("carded", [])
+                    if e["tp"] in carded:
+                        continue                                 # this TP's card already went out
+                    carded.append(e["tp"])
+                    try:                                         # claim BEFORE posting: if the save fails,
+                        await _save(rows)                        # no card (never a repeat on the next check)
+                    except Exception:
+                        carded.remove(e["tp"])
+                        posted.append({"symbol": sym, "tp": e["tp"], "sent": False, "reason": "claim not saved"})
+                        continue
+                    r = await post(s["symbol"], s["side"], s["entry"], e["price"], when,
+                                   key=f"sig:{s['id']}:tp{e['tp']}")
                     posted.append({"symbol": sym, "tp": e["tp"], "sent": r.get("sent")})
                 elif e["kind"] in ("closed", "expired"):
                     closed.append({"symbol": sym, "result": e["result"], "pips": s["pips"]})

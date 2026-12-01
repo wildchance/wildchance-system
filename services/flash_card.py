@@ -245,7 +245,7 @@ async def _same_trade_posted(symbol: str, side: str, open_price: float, source: 
 
 
 async def post(symbol: str, side: str, open_price: float, close_price: float,
-               when: Optional[dt.datetime] = None, source: str = "signal") -> Dict:
+               when: Optional[dt.datetime] = None, source: str = "signal", key: Optional[str] = None) -> Dict:
     """Send the card as a Telegram photo. Losing / flat trades are never posted.
     source='deal' (a broker close from the EA) is skipped when a card for the same trade
     (same symbol + side, entry within FLASH_MATCH_PIPS, last FLASH_DEDUPE_H) already went out."""
@@ -254,15 +254,15 @@ async def post(symbol: str, side: str, open_price: float, close_price: float,
     if pips(symbol, side, open_price, close_price) <= 0:
         return {"sent": False, "reason": "not a winning trade"}
     _post_lock = _post_lock or asyncio.Lock()
-    key = f"{symbol.upper().replace('/', '')}:{side.upper()}:{round(open_price, 4)}:{round(close_price, 4)}"
+    key = key or f"{symbol.upper().replace('/', '')}:{side.upper()}:{round(open_price, 4)}:{round(close_price, 4)}"
     async with _post_lock:
         try:
             if await _already_posted(key):
                 return {"sent": False, "reason": "duplicate card (already posted)"}
             if await _same_trade_posted(symbol, side, open_price, source):
                 return {"sent": False, "reason": "same trade already carded"}
-        except Exception:
-            pass
+        except Exception as e:                            # fail CLOSED: a card we can't de-duplicate is not sent
+            return {"sent": False, "reason": f"dedupe store unavailable ({type(e).__name__}) — not posted"}
     from services.telegram_service import BOT_TOKEN, CHAT_ID
     chat = config("FLASH_CHAT_ID", default=None) or CHAT_ID
     if not BOT_TOKEN or not chat:
