@@ -62,3 +62,10 @@ def test_box_shown_in_the_traded_pairs_terms():
     rows = _rows(list(range(0, 60000, 1000)) + [30000, 90000])
     st = cw.assess("JPY", rows, _bars(150.0, 160.0, 140.0), dt.date(2026, 12, 1))
     assert st["box_pair"]["pos"] == -1.0 and st["box"]["pos"] > 1     # USD/JPY below its box = yen above
+
+
+def test_focus_five_tracked_separately():
+    book = [{"market": "XAG", "status": "closed", "ret_pct": 3.0}, {"market": "EUR", "status": "closed", "ret_pct": -1.0}]
+    assert cw.summary(book, True)["avg_ret_pct"] == 3.0 and cw.summary(book, False)["avg_ret_pct"] == -1.0
+    assert set(cw.FOCUS) == {"JPY", "CL", "CAD", "NZD", "XAG"}
+    assert "Focus 5" in cw.text({"markets": []}, book)

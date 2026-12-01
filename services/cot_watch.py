@@ -17,6 +17,9 @@ from services.cot_history import cot_index
 CFTC_URL = "https://publicreporting.cftc.gov/resource/6dca-aqww.json"
 KEY_STATE, KEY_BOOK = "cot_watch_state", "cot_watch_book"
 HOLD_DAYS = 56
+# The owner's focus set, named 2 Dec 2026 BEFORE any forward data: the 5 markets with the best 20-year
+# result. Picked in-sample, so only their FORWARD record (vs the other 5) can confirm them.
+FOCUS = ("JPY", "CL", "CAD", "NZD", "XAG")
 TH = 10
 # market → CFTC legacy code, tradable symbol, inverted (futures quote the foreign currency in USD)
 MARKETS = {"EUR": ("099741", "EUR/USD", False), "GBP": ("096742", "GBP/USD", False),
@@ -122,7 +125,9 @@ async def _bars(symbol: str) -> List[tuple]:
     return []
 
 
-def summary(book: List[Dict]) -> Dict:
+def summary(book: List[Dict], focus: Optional[bool] = None) -> Dict:
+    if focus is not None:
+        book = [b for b in book if (b.get("market") in FOCUS) == focus]
     closed = [b for b in book if b.get("status") == "closed"]
     rets = [b["ret_pct"] for b in closed]
     return {"events": len(book), "open": sum(b.get("status") == "open" for b in book), "closed": len(closed),
@@ -135,6 +140,10 @@ def text(state: Dict, book: List[Dict]) -> str:
     lines = [f"📊 *COT watch* — fade the crowd at a 3-yr extreme + outside the yearly box, 8 weeks (shadow)",
              f"Record: {s['events']} events · {s['open']} open · {s['closed']} closed"
              + (f" · hit {s['hit_pct']}% · avg {s['avg_ret_pct']:+}%" if s["closed"] else "") + f" · review at {s['review_at']}"]
+    for label, f in (("Focus 5 (JPY CL CAD NZD XAG)", True), ("Other 5", False)):
+        fs = summary(book, f)
+        lines.append(f"  {label}: {fs['events']} events · {fs['closed']} graded"
+                     + (f" · hit {fs['hit_pct']}% · avg {fs['avg_ret_pct']:+}%" if fs["closed"] else ""))
     for m in state.get("markets", []):
         idx = "—" if m["index"] is None else f"{m['index']:.0f}"
         bpp = m.get("box_pair") or m["box"]
@@ -179,11 +188,13 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     if notify and news:
         from services.owner_notify import send
         await send("\n".join(news + ["Context only — the COT watch is shadow-tracked, not traded. /cot"]))
-    return {"state": state, "book": book, "summary": summary(book), "news": news, "text": text(state, book)}
+    return {"state": state, "book": book, "summary": summary(book), "focus": summary(book, True),
+            "others": summary(book, False), "news": news, "text": text(state, book)}
 
 
 async def cached() -> Dict:
     from services import data_store
     state, _ = await data_store.get(KEY_STATE)
     book, _ = await data_store.get(KEY_BOOK)
-    return {"state": state or {}, "book": book or [], "summary": summary(book or [])}
+    return {"state": state or {}, "book": book or [], "summary": summary(book or []),
+            "focus": summary(book or [], True), "others": summary(book or [], False)}
