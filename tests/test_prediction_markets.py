@@ -39,3 +39,12 @@ def test_tilts_follow_the_odds_move_and_spread_usd_to_pairs():
     assert t["BTC/USD"]["tilt"] == 1 and t["BTC/USD"]["n"] == 2       # dip odds ↓ (up, bigger volume) beats Fed hike ↑ (down)
     assert t["EUR/USD"]["tilt"] == -1 and t["USD/JPY"]["tilt"] == 1 and t["XAU/USD"]["tilt"] == -1
     assert pm.align(1, 1) == "aligned" and pm.align(1, -1) == "against" and pm.align(0, 1) == "—"
+
+
+def test_nearest_meeting_by_close_time_not_ticker():
+    jan = [{"event_ticker": "KXFED-27JAN", "close_time": "2027-01-27T18:55:00Z"}]
+    apr = [{"event_ticker": "KXFED-27APR", "close_time": "2027-04-28T18:55:00Z"}]
+    dec = [{"event_ticker": "KXFED-26DEC", "close_time": "2026-12-09T18:55:00Z"}]
+    assert pm.nearest_ladder([apr, jan, dec], "2026-12-02T00:00:00+00:00")[0]["event_ticker"] == "KXFED-26DEC"
+    assert pm.nearest_ladder([apr, jan, dec], "2026-12-10T00:00:00+00:00")[0]["event_ticker"] == "KXFED-27JAN"
+    assert pm.nearest_ladder([[], dec], "2027-01-01T00:00:00+00:00") == []
