@@ -38,14 +38,27 @@ def test_primed_when_cot_near_extreme_and_price_in_zone():
     assert far["state"] == "idle"
 
 
-def test_open_trade_r_and_milestones_once():
+def test_open_trade_r_tps_and_due_once():
     zs = fb.zones("NZD", _bars(0.56, 0.60, 0.545), dt.date(2026, 12, 1))
-    tr = {"side": "BUY", "entry": 0.545, "stop": 0.535, "risk": 0.01, "exit_due": "2027-01-26", "entry_date": "2026-12-01"}
+    tr = {"side": "BUY", "entry": 0.545, "stop": 0.535, "risk": 0.01, "exit_due": "2027-01-26", "entry_date": "2026-12-01",
+          "tp_hits": [{"tp": 1}]}
     a = fb.assess("NZD", 2.0, 0.566, zs, tr)
     assert a["state"] == "in trade" and a["trade"]["r_now"] == 2.1
-    msgs = fb.milestones({}, a, dt.date(2026, 12, 20))
-    assert any("+1R" in m for m in msgs) and any("+2R" in m for m in msgs)
-    assert not [m for m in fb.milestones({"NZD": {"best_r": 2.1, "state": "in trade"}}, a, dt.date(2026, 12, 20)) if "R " in m]
+    assert a["trade"]["tps"] == [0.555, 0.565, 0.575] and a["trade"]["tp_hits"] == [1]
+    assert fb.milestones({}, a, dt.date(2026, 12, 20)) == []
+    due = fb.milestones({}, a, dt.date(2027, 1, 26))
+    assert len(due) == 1 and "8 weeks up" in due[0]
+    assert fb.milestones({"NZD": {"due": True}}, a, dt.date(2027, 1, 27)) == []
+
+
+def test_tp_hits_stop_first_and_sell_side():
+    b = {"side": "BUY", "entry": 1.0, "stop": 0.98, "risk": 0.02}
+    d = dt.date(2026, 12, 1)
+    path = [(d, 1.0, 1.025, 0.995, 1.02), (d + dt.timedelta(days=1), 1.02, 1.045, 1.01, 1.04),
+            (d + dt.timedelta(days=2), 1.04, 1.07, 0.97, 1.0)]          # TP1, TP2, then a stop-touching day
+    assert [h["tp"] for h in fb.tp_hits(b, path)] == [1, 2]            # TP3 that day does not count
+    s = {"side": "SELL", "entry": 160.0, "stop": 161.0, "risk": 1.0}
+    assert [h["tp"] for h in fb.tp_hits(s, [(d, 160, 160.5, 157.9, 158)])] == [1, 2]
 
 
 def test_scoreboard_promotion_rule():
@@ -96,3 +109,62 @@ def test_live_only_stop_touch_is_graded_at_the_stop(monkeypatch):
     g = store[cw.KEY_BOOK][0]
     assert g["status"] == "closed" and g["r"] == -1.0 and g["exit_how"].startswith("stopped")
     assert any("stopped" in n for n in rep["news"])
+
+
+def test_tp_cards_go_to_the_owner_once(monkeypatch):
+    import asyncio
+    from services import data_store, flash_card, signal_tracker
+    store = {cw.KEY_BOOK: [{"key": "XAG:x", "market": "XAG", "symbol": "XAG/USD", "side": "BUY", "entry": 42.0,
+                            "stop": 41.0, "risk": 1.0, "status": "open", "entry_date": "2026-12-01",
+                            "exit_due": "2027-01-26"}]}
+    sent = []
+
+    async def get(k):
+        return store.get(k), None
+
+    async def put(k, v):
+        store[k] = v
+
+    async def bars(sym):
+        b = _bars(60.0, 70.0, 42.0)
+        return b + [(dt.date(2026, 12, 2), 42.0, 44.2, 41.8, 44.0)]      # TP1 43, TP2 44 hit; stop untouched
+
+    async def live(sym):
+        return None
+
+    async def cached():
+        return {"state": {"markets": []}, "book": store[cw.KEY_BOOK]}
+
+    async def hist(m):
+        return []
+
+    async def card(sym, side, op, cl, note, when=None):
+        sent.append((sym, cl, note))
+        return {"sent": True}
+    for mod, name, fn in ((data_store, "get", get), (data_store, "put", put), (cw, "_bars", bars),
+                          (cw, "cached", cached), (cw, "history", hist), (signal_tracker, "_last_price", live),
+                          (flash_card, "send_owner_card", card)):
+        monkeypatch.setattr(mod, name, fn)
+    from services import owner_notify
+
+    async def send(t):
+        return True
+    monkeypatch.setattr(owner_notify, "send", send)
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(fb.run(notify=True, today=dt.date(2026, 12, 3)))
+        loop.run_until_complete(fb.run(notify=True, today=dt.date(2026, 12, 3)))   # second run: no repeats
+    finally:
+        loop.close()
+    assert [(s, c) for s, c, _ in sent] == [("XAG/USD", 43.0), ("XAG/USD", 44.0)]
+    assert "TP1 (+1R)" in sent[0][2] and "shadow" in sent[0][2]
+    assert [h["tp"] for h in store[cw.KEY_BOOK][0]["tp_hits"]] == [1, 2] and store[cw.KEY_BOOK][0]["status"] == "open"
+
+
+def test_silver_pips_and_pip_value():
+    from propfirm.target_lots import pip_size, pip_value_per_lot
+    from services import flash_card
+    assert pip_size("XAG/USD") == 0.01 and pip_value_per_lot("XAGUSD") == 50.0
+    assert flash_card.pips("XAG/USD", "BUY", 42.918, 44.793) == 187.5
+    assert flash_card.caption("XAG/USD", "BUY", 42.918, 44.793) == "✅ XAG/USD BUY +187.5 pips (42.918 → 44.793)"
+    assert pip_size("XAU/USD") == 0.1 and pip_value_per_lot("XAU/USD") == 10.0          # gold unchanged

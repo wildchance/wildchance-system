@@ -163,6 +163,32 @@ async def _copy_to_owner(png: bytes, cap: str, name: str) -> bool:
         return False
 
 
+async def send_owner_card(symbol: str, side: str, open_price: float, close_price: float, note: str,
+                          when: Optional[dt.datetime] = None) -> Dict:
+    """A flash card to the OWNER's private chat only (photo + downloadable file) — for shadow / research
+    trades that must never reach the channel. The caller dedupes (claims the card before sending)."""
+    import httpx
+    from services.owner_notify import BOT_TOKEN, OWNER_CHAT_ID
+    if not (BOT_TOKEN and OWNER_CHAT_ID):
+        return {"sent": False, "reason": "TELEGRAM_BOT_TOKEN / OWNER_CHAT_ID not set"}
+    if pips(symbol, side, open_price, close_price) <= 0:
+        return {"sent": False, "reason": "flash cards are winners only"}
+    png = render(symbol, side, open_price, close_price, when)
+    cap = f"{note}\n" + caption(symbol, side, open_price, close_price)
+    name = f"wildchance-{symbol.replace('/', '')}-{side.lower()}-{note.split()[0].strip('*').lower() or 'card'}.png"
+    try:
+        async with httpx.AsyncClient(timeout=20) as c:
+            p = await c.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendPhoto",
+                             data={"chat_id": OWNER_CHAT_ID, "caption": cap},
+                             files={"photo": ("flash.png", png, "image/png")})
+            await c.post(f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument",
+                         data={"chat_id": OWNER_CHAT_ID, "caption": "downloadable copy"},
+                         files={"document": (name, png, "image/png")})
+        return {"sent": p.status_code == 200, "status": p.status_code}
+    except Exception as e:
+        return {"sent": False, "reason": f"{type(e).__name__}"}
+
+
 async def latest_win(symbol: Optional[str] = None) -> Optional[Dict]:
     """The most recent tracked signal that hit at least TP1 (optionally for one symbol)."""
     from services import signal_tracker

@@ -87,22 +87,44 @@ def assess(market: str, idx: Optional[float], price: float, zs: Dict, open_trade
         r = sgn * (price - open_trade["entry"]) / open_trade["risk"] if open_trade.get("risk") else None
         out["trade"] = {"side": open_trade["side"], "entry": open_trade["entry"], "stop": open_trade.get("stop"),
                         "r_now": None if r is None else round(r, 2), "exit_due": open_trade["exit_due"],
+                        "tps": [round(tp_level(open_trade, k), 6) for k in TP_R] if open_trade.get("risk") else [],
+                        "tp_hits": [h["tp"] for h in open_trade.get("tp_hits") or []],
                         "since": open_trade["entry_date"]}
     return out
 
 
+TP_R = (1, 2, 3)            # TP1 / TP2 / TP3 = +1R / +2R / +3R — report marks; the trade still holds 8 weeks
+
+
+def tp_level(b: Dict, k: int) -> float:
+    return b["entry"] + (1 if b["side"] == "BUY" else -1) * k * b["risk"]
+
+
+def tp_hits(b: Dict, path: List[tuple]) -> List[Dict]:
+    """TP levels reached BEFORE any stop touch (oldest-first daily bars + the live price). A bar that
+    touches the stop ends the walk first (conservative: daily bars cannot tell the order)."""
+    if not b.get("risk"):
+        return []
+    sgn = 1 if b["side"] == "BUY" else -1
+    hits = []
+    for x in path:
+        if b.get("stop") and ((x[3] <= b["stop"]) if sgn > 0 else (x[2] >= b["stop"])):
+            break
+        fav = x[2] if sgn > 0 else x[3]
+        for k in TP_R:
+            if k > len(hits) and sgn * (fav - tp_level(b, k)) >= 0:
+                hits.append({"tp": k, "price": round(tp_level(b, k), 6), "date": x[0].isoformat()})
+    return hits
+
+
 def milestones(prev: Dict, a: Dict, today: dt.date) -> List[str]:
-    """New things worth a message (each once): primed, R milestones, 8 weeks due."""
+    """New things worth a message (each once): primed, 8 weeks due. TP hits are claimed in the book."""
     out = []
     m = a["market"]
     if a["state"] == "primed" and prev.get(m, {}).get("state") != "primed":
         out.extend(f"🟠 {m} {n}" for n in a["notes"])
     t = a.get("trade")
-    if t and t.get("r_now") is not None:
-        best = prev.get(m, {}).get("best_r", 0)
-        for lvl in (1, 2, 3):
-            if t["r_now"] >= lvl > best:
-                out.append(f"🟢 {m}: {t['side']} {a['symbol']} reached +{lvl}R (now {t['r_now']:+}R, entry {t['entry']:g})")
+    if t:
         if today.isoformat() >= t["exit_due"] and not prev.get(m, {}).get("due"):
             out.append(f"⏰ {m}: {t['side']} {a['symbol']} 8 weeks up — graded on Saturday's COT run")
     return out
@@ -137,7 +159,10 @@ def text(rep: Dict) -> str:
         lines.append(head)
         if a.get("trade"):
             t = a["trade"]
-            lines.append(f"   ⏳ {t['side']} @ {t['entry']:g} · stop {t['stop']:.5g} · {t['r_now']:+}R · due {t['exit_due']}")
+            lines.append(f"   ⏳ {t['side']} @ {t['entry']:g} · stop {t['stop']:.5g} (fixed) · {t['r_now']:+}R · due {t['exit_due']}")
+            if t.get("tps"):
+                lines.append("   " + " · ".join(f"TP{k} {p:.5g}" + (" ✅" if k in t["tp_hits"] else "")
+                                               for k, p in zip(TP_R, t["tps"])) + " (report marks — held 8 weeks)")
         for k, lab in (("crowd_short", "if crowd turns most-SHORT"), ("crowd_long", "if crowd turns most-LONG")):
             z = a[k]
             away = "AT the extreme" if z["cot_points_away"] == 0 else f"COT {z['cot_points_away']} pts away"
@@ -157,7 +182,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     book = list(cached.get("book") or [])
     prev, _ = await data_store.get(KEY_LAST)
     prev = dict(prev or {})
-    markets, news, changed = [], [], False
+    markets, news, changed, cards = [], [], False, []
     for m in cw.FOCUS:
         symbol = cw.MARKETS[m][1]
         bars = await cw._bars(symbol)
@@ -184,8 +209,17 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
                                             for x in after)
             if not touched and b.get("stop") and live:
                 touched = (live <= b["stop"]) if b["side"] == "BUY" else (live >= b["stop"])
+            path = after + ([(today, live, live, live, live)] if live else [])   # a live-only touch counts too
+            for h in tp_hits(b, path):
+                if h["tp"] in [x["tp"] for x in b.get("tp_hits") or []]:
+                    continue
+                b.setdefault("tp_hits", []).append(h)          # claimed in the book BEFORE the card goes out
+                await data_store.put(cw.KEY_BOOK, book)
+                news.append(f"🟢 {m}: {b['side']} {symbol} TP{h['tp']} (+{h['tp']}R) at {h['price']:.5g} on {h['date']} — "
+                            f"stop stays {b['stop']:.5g}, holding to {b['exit_due']}")
+                cards.append((symbol, b["side"], b["entry"], h["price"],
+                              f"📈 COT swing (shadow) — TP{h['tp']} (+{h['tp']}R) · {m} · held to {b['exit_due']}"))
             if touched:
-                path = after + ([(today, live, live, live, live)] if live else [])   # a live-only touch counts too
                 book[open_i] = cw.grade(b, price, path)
                 g = book[open_i]
                 news.append(f"🔴 {m}: {b['side']} {symbol} stopped — {g.get('r', -1):+}R ({g['ret_pct']:+}%)")
@@ -193,8 +227,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
         a = assess(m, idx, price, zs, book[open_i] if open_i is not None else None)
         news += milestones(prev, a, today)
         t = a.get("trade") or {}
-        prev[m] = {"state": a["state"], "best_r": max(prev.get(m, {}).get("best_r", 0), t.get("r_now") or 0)
-                   if t else 0, "due": bool(t and today.isoformat() >= t["exit_due"])}
+        prev[m] = {"state": a["state"], "due": bool(t and today.isoformat() >= t["exit_due"])}
         markets.append(a)
     if changed:
         await data_store.put(cw.KEY_BOOK, book)
@@ -204,4 +237,8 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     if notify and news:
         from services.owner_notify import send
         await send("🎯 *COT focus bot*\n" + "\n".join(news) + "\nShadow only — /focus for the zones.")
+    if notify and cards:
+        from services.flash_card import send_owner_card
+        for sym, side, op, cl, note in cards:                  # owner's private chat only — never the channel
+            rep.setdefault("cards", []).append(await send_owner_card(sym, side, op, cl, note))
     return rep
