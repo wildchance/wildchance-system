@@ -359,7 +359,7 @@ def spot_step(s: Dict, price: float, now: Optional[float] = None) -> List[Dict]:
         return []
     now = now or time.time()
     keep = s.get("last_ts", s["sent_at"] - 300)
-    ev = step(s, [{"ts": now, "open": price, "high": price, "low": price, "close": price}], now=now)
+    ev = step(s, [{"ts": now, "open": price, "high": price, "low": price, "close": price}], now=now, retest=False)
     if s["result"] == "open":
         s["last_ts"] = keep
     return ev
@@ -514,7 +514,7 @@ async def record(symbol: str, side: str, entry: float, stop: float, targets: Lis
         return None
 
 
-def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
+def step(s: Dict, bars: List[Dict], now: Optional[float] = None, retest: bool = True) -> List[Dict]:
     """Advance one signal through bars (oldest-first, 'ts' unix). Returns events."""
     events: List[Dict] = []
     sgn = 1 if s["side"] == "BUY" else -1
@@ -555,7 +555,8 @@ def step(s: Dict, bars: List[Dict], now: Optional[float] = None) -> List[Dict]:
                 events.append({"kind": "tp", "tp": i + 1, "price": t})
             else:
                 break
-        retest_held(s, b, adverse, events)
+        if retest:                                   # real bars only — a one-price spot "bar" is too noisy
+            retest_held(s, b, adverse, events)
         if len(s["hits"]) == len(s["targets"]):
             s["result"] = "win"
             s["pips"] = round(_pips(s["symbol"], s["side"], s["entry"], s["targets"][-1]), 1)

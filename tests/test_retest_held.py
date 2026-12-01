@@ -34,3 +34,12 @@ def test_breakeven_touch_is_not_a_retest_and_no_flag_before_tp1():
     s2 = _sig()
     st.step(s2, [bar(10, 2.0020, 2.0030, 2.0016, 2.0025), bar(20, 2.0025, 2.0060, 2.0024, 2.0058)], now=30)
     assert not s2.get("retest_held")                               # TP1 never hit
+
+
+def test_live_price_checks_never_judge_a_retest():
+    s = _sig()
+    st.step(s, [bar(10, 2.0040, 2.0070, 2.0035, 2.0060)], now=20)          # TP1
+    st.spot_step(s, 2.0025, now=30)                                         # in the zone (spot)
+    ev = st.spot_step(s, 2.0060, now=40)                                    # spot back up
+    assert not [e for e in ev if e["kind"] == "retest_held"] and not s.get("retest_held")
+    assert s.get("retest_ext") is None                                     # spot never even arms it
