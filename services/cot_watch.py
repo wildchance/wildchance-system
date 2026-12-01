@@ -221,6 +221,13 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
                          "entry_date": today.isoformat(), "entry": bars[-1][4], "index": st["index"],
                          "box_pos": st["box"]["pos"], "status": "open", **plan,
                          "exit_due": (today + dt.timedelta(days=HOLD_DAYS)).isoformat()})
+            if plan:
+                from services import signal_ladder
+                e0, r0 = bars[-1][4], plan["risk"]
+                sg = 1 if st["trade_side"] == "BUY" else -1
+                await signal_ladder.safe_send(symbol, st["trade_side"], e0, plan["stop"],
+                                              [e0 + sg * k * r0 for k in (1, 2, 3)], f"COT watch · {m} (8-week hold)",
+                                              council=False, key=f"cot:{key}")
             news.append(f"🎯 New COT event: {st['trade']} @ {bars[-1][4]:g}"
                         + (f" · stop {plan['stop']:.5g} (quarterly box + 1 ATR)" if plan else "")
                         + f" — crowd {st['crowd']} (index {st['index']:.0f}), yearly box {st['box']['pos']:+.2f}. "

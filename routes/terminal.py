@@ -41,6 +41,66 @@ async def page():
         return HTMLResponse(f.read())
 
 
+_VIP_PAGE = os.path.join(os.path.dirname(__file__), "..", "static", "terminal", "vip.html")
+VIP_TTL_S = 300
+_vip_cache: dict = {}
+TRACKERS = [  # owner's audit table (times in GMT+3, the owner's clock)
+    {"name": "COT watch (10 markets)", "when": "Saturday 04:15 GMT+3", "cmd": "/cot", "needs": "60 graded"},
+    {"name": "COT focus bot (5 markets)", "when": "every 4 hours, weekdays", "cmd": "/focus", "needs": "60 graded, focus 5 only"},
+    {"name": "Gold forward desk (4 sections)", "when": ":08 and :38 New York time, weekdays", "cmd": "/goldfwd",
+     "needs": "60 graded per strategy"},
+    {"name": "Fed-policy line", "when": "on every FX yearly-zone card", "cmd": "/fed", "needs": "information only"},
+    {"name": "Signal auditor", "when": "every 15 minutes", "cmd": "/audit", "needs": "—"},
+    {"name": "Pre-FOMC brief", "when": "09:35 GMT+3 on Fed decision days", "cmd": "/fomc", "needs": "information only"},
+]
+
+
+@router.get("/vip", response_class=HTMLResponse)
+async def vip_page():
+    with open(_VIP_PAGE, encoding="utf-8") as f:
+        return HTMLResponse(f.read())
+
+
+async def vip_data() -> dict:
+    """Private VIP desk: signal ladders (council + under review), the shadow trackers and their scoreboards,
+    the pre-FOMC brief and the morning checklist — one page for visual auditing until the Jan-2027 milestone."""
+    hit = _vip_cache.get("v")
+    if hit and time.time() - hit[0] < VIP_TTL_S:
+        return hit[1]
+    from services import cot_focus_bot, cot_watch, data_store, fomc_brief, gold_forward, signal_auditor, signal_tracker
+    out: dict = {"as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "trackers": TRACKERS}
+    log, _ = await _safe(data_store.get("ladder_log"), (None, None)) or (None, None)
+    out["ladders"] = list(reversed(list(log or [])))[:40]
+    cw = await _safe(cot_watch.cached(), {}) or {}
+    out["cot"] = {"summary": cw.get("summary"), "focus": cw.get("focus"), "others": cw.get("others"),
+                  "markets": (cw.get("state") or {}).get("markets", []),
+                  "open": [b for b in cw.get("book") or [] if b.get("status") == "open"],
+                  "council": cot_focus_bot.scoreboard(cw.get("book") or [])}
+    g = await _safe(gold_forward.run(notify=False), {}, 25) or {}            # a look: never claims an alert
+    out["gold"] = {k: g.get(k) for k in ("score_london", "score_yearly", "score_turtle")} | {
+        "text": g.get("text"), "gs": g.get("gs")}
+    fb = await _safe(fomc_brief.build(), {}, 25) or {}
+    out["fomc"] = {"text": fb.get("text"), "today": fb.get("fomc_today")}
+    rows = await _safe(signal_tracker._load(), []) or []
+    rows = [r for r in rows if r.get("id") != "audit-marker"]
+    out["signals"] = {"headline": signal_auditor.headline(signal_tracker.summarise(rows)),
+                      "open": [{k: r.get(k) for k in ("symbol", "side", "entry", "stop", "targets", "hits", "source")}
+                               for r in rows if r.get("result") == "open"][-20:]}
+    try:
+        from services import morning_check
+        mc = await _safe(morning_check.run(), {}, 25) or {}
+        out["checklist"] = [{"icon": c[0], "name": c[1], "detail": c[2]} for c in mc.get("checks") or []]
+    except Exception:
+        out["checklist"] = []
+    _vip_cache["v"] = (time.time(), out)
+    return out
+
+
+@router.get("/vip/data")
+async def vip_json():
+    return await vip_data()
+
+
 _RATES_PAGE = os.path.join(os.path.dirname(__file__), "..", "static", "terminal", "rates.html")
 RATES_TTL_S = 600
 _rates_cache: dict = {}

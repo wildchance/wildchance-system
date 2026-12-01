@@ -281,8 +281,13 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
             return False
         claimed.add(key)
         return True
+    ladders = []
     for t in lo["open"] + lo["closed"]:
         side = "BUY" if t["side"] > 0 else "SELL"
+        if claim(f"lon:{t['id']}:open"):
+            rk = abs(t["entry"] - t["stop"])
+            ladders.append(("XAU/USD", side, t["entry"], t["stop"], [t["entry"] + t["side"] * rk, t["target"]],
+                            "Gold London breakout (HIGH vol)", f"gold:lon:{t['id']}"))
         for h in london_tps(t):
             if claim(f"lon:{t['id']}:tp{h['tp']}"):
                 news.append(f"🟢 Gold London (HIGH vol) {side} @ {t['entry']:,.2f}: TP{h['tp']} {h['label']} at {h['price']:,.2f}")
@@ -296,6 +301,8 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
             news.append(f"🟠 Gold {t['key']}: daily close above {t['level']:,.2f} on {t['break_date']} — "
                         f"watching 40 days for the retest (buy limit at the level, stop ½ box below)")
         if t.get("entry") and claim(f"yr:{t['key']}:filled"):
+            ladders.append(("XAU/USD", "BUY", t["entry"], t["stop"], t["tps"], f"Gold yearly {t['key']} (hold to {t['end']})",
+                             f"gold:yr:{t['key']}"))
             news.append(f"🔵 Gold {t['key']} LONG filled @ {t['entry']:,.2f} on {t['fill_date']} · stop {t['stop']:,.2f}"
                         f" · TPs {'/'.join(f'{p:,.0f}' for p in t['tps'])} · holds to {t['end']}")
         for h in t.get("tp_hits") or []:
@@ -310,6 +317,12 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
         if t["state"] == "closed" and is_forward(t) and t["key"] not in [h["key"] for h in hist]:
             hist.append({"key": t["key"], "r": t["r"]})
     yr_rs = [h["r"] for h in hist]
+    for t in tu["open"] + tu["closed"]:
+        if claim(f"tur:{t['id']}:open"):
+            rk = abs(t["entry"] - t["stop"])
+            ladders.append(("XAU/USD", "BUY" if t["side"] > 0 else "SELL", t["entry"], t["stop"],
+                            [t["entry"] + t["side"] * k * rk for k in (1, 2)], "Gold turtle soup (trend DOWN)",
+                            f"gold:tur:{t['id']}"))
     for t in tu["closed"]:
         if claim(f"tur:{t['id']}:closed"):
             news.append(f"📏 Gold turtle (trend DOWN) {'LONG' if t['side'] > 0 else 'SHORT'} closed {london_r(t):+}R — {t['why']}")
@@ -335,7 +348,8 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
             if e["state"] == "closed" and claim(f"gs:{e['date']}:graded"):
                 news.append(f"📏 Gold/silver episode {e['date']}: gold trend {'REVERSED' if e['reversed'] else 'continued'} "
                             f"({e['gold']:,.2f} → {e['gold_after']:,.2f})")
-    st.update(claimed=sorted(claimed), yearly_closed=hist, t=time.time())
+    # only a run that SENDS may mark events as announced — a /goldfwd look must not swallow the alerts
+    st.update(claimed=sorted(claimed) if notify else st.get("claimed") or [], yearly_closed=hist, t=time.time())
     await data_store.put(KEY, st)
     rep = {"asof": today.isoformat(), "london": lo, "yearly": yr, "score_london": scoreboard(lo["rs"]),
            "score_yearly": scoreboard(yr_rs), "turtle": tu, "score_turtle": scoreboard(tu["rs"]), "gs": gs,
@@ -344,6 +358,10 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     if notify and news:
         from services.owner_notify import send
         await send("🥇 *Gold forward desk*\n" + "\n".join(news) + "\nShadow only — /goldfwd for the board.")
+    if notify and ladders:
+        from services import signal_ladder
+        for sym, side, e, sl, tps, src, k in ladders:          # under review → the owner's chat only
+            await signal_ladder.safe_send(sym, side, e, sl, tps, src, council=False, key=k)
     if notify and cards:
         from services.flash_card import send_owner_card
         for sym, side, op, cl, note in cards:

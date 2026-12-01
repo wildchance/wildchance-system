@@ -572,6 +572,10 @@ async def scan(symbols: Optional[List[str]] = None, notify: bool = False) -> Dic
                         hold = {"swing": 14 * 24, "position": 30 * 24}.get(row.get("trade_type"), 72)
                         await signal_tracker.record(sym, side, row["entry"], row["stop"],
                                                     [t["price"] for t in row["targets"]], "sniper", hold_h=hold)
+                        from services import signal_ladder               # the copier ladder follows the card
+                        await signal_ladder.safe_send(sym, side, row["entry"], row["stop"],
+                                                      [t["price"] for t in row["targets"]], "sniper · council GO",
+                                                      council=True, key=f"sniper:{sym}:{side}:{row['entry']}")
         except Exception as e:
             from services import errors
             errors.swallow(f"sniper.scan {sym}", e)

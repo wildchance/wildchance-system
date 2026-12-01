@@ -1336,6 +1336,16 @@ async def _fed_text(args):
 
 
 HANDLERS["fed"] = _owner_cmd(_fed_text)
+
+
+async def _fomc_text(args):
+    """/fomc — the pre-FOMC brief now (one line per market)."""
+    from services import fomc_brief
+    return (await fomc_brief.run(force=True))["text"]
+
+
+HANDLERS["fomc"] = _owner_cmd(_fomc_text)
+OWNER_COMMANDS += [("fomc", "Pre-FOMC brief: per market Elliott bias, Fed odds, COT, events (owner; auto on decision mornings)")]
 OWNER_COMMANDS += [("fed", "Fed-policy filter: last change, 90-day window, next FOMC, FX break odds with / against (owner)")]
 OWNER_COMMANDS += [("goldfwd", "Gold forward desk: London breakout (HIGH vol) + yearly dev+3/+4 — forward record (owner)")]
 OWNER_COMMANDS += [("focus", "COT focus bot: trigger zones of the 5 focus markets, open shadow trades, council scoreboard (owner)")]

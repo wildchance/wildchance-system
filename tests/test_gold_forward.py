@@ -109,3 +109,38 @@ def test_gold_silver_window_starting_inside_a_breakdown_invents_no_episode():
     silver = [(d, p, p, p, p) for d, p in zip(days, s)]
     for cut in (0, 5, 10):                                    # the sliding window moves daily
         assert gf.gs_episodes(gold[cut:], silver) == []
+
+
+def test_a_look_without_notify_does_not_swallow_alerts(monkeypatch):
+    import asyncio
+    from services import data_store, paper_strats
+    store = {paper_strats.KEY: {"gold_london_bo": {"closed": [
+        {"id": "x", "opened": "2026-12-03T02:30", "vol": "HIGH", "side": 1, "entry": 2000.0, "stop": 1990.0,
+         "target": 2030.0, "mfe": 2012.0, "exit": 2030.0, "why": "target"}]}}}
+
+    async def get(k):
+        return store.get(k), None
+
+    async def put(k, v):
+        store[k] = v
+
+    async def daily(sym, n):
+        return []
+    monkeypatch.setattr(data_store, "get", get)
+    monkeypatch.setattr(data_store, "put", put)
+    monkeypatch.setattr(gf, "_daily", daily)
+    loop = asyncio.new_event_loop()
+    try:
+        look = loop.run_until_complete(gf.run(notify=False, today=D(2026, 12, 3)))
+        assert look["news"] and not store[gf.KEY]["claimed"]               # seen, not claimed
+        from services import owner_notify, flash_card, signal_ladder
+
+        async def nop(*a, **k):
+            return {"sent": True}
+        monkeypatch.setattr(owner_notify, "send", nop)
+        monkeypatch.setattr(flash_card, "send_owner_card", nop)
+        monkeypatch.setattr(signal_ladder, "safe_send", nop)
+        real = loop.run_until_complete(gf.run(notify=True, today=D(2026, 12, 3)))
+        assert real["news"] == look["news"] and store[gf.KEY]["claimed"]  # the scheduled run still announces
+    finally:
+        loop.close()
