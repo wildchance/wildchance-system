@@ -346,7 +346,7 @@ async def errors_digest(notify: bool = False):
     try:
         await df.ensure_loaded()
         srcs = df.status()["sources"]
-        failing = sorted(s for s, h in srcs.items() if h.get("score", 1) < 0.5)
+        failing = df.failing_now(srcs)                  # failed in the last day — not stale history
         reasons = {s: str(srcs[s].get("last_err") or "") for s in failing}
     except Exception:
         failing, reasons = [], {}

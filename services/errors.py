@@ -32,7 +32,9 @@ _details: Dict[str, Dict[str, str]] = {}          # day → key → last detail 
 EXPECTED_SOURCES = {"cboe_options": "CBOE blocks Render", "cme_bulletin": "CME blocks Render — send PDFs to the bot",
                     "polygon_options": "Polygon plan has no options",
                     "forexfactory_nextweek": "published late in the week",
-                    "tradier": "not available in your country"}
+                    "tradier": "not available in your country",
+                    "stooq": "refuses cloud servers (Render) — other daily sources cover it",
+                    "dukascopy": "history fallback; often empty from Render — other daily sources cover it"}
 
 
 def _day(ts: Optional[float] = None) -> str:
