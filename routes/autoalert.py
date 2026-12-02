@@ -101,7 +101,8 @@ async def confluence_alerts(min_confidence: int = Query(None),
                                     votes=cg.get("votes"))
         from services import signal_ladder                         # the copier ladder follows the card
         await signal_ladder.follow(pair, side, sig["entry"], sig["stop_loss"],
-                                   [t["price"] for t in sig.get("targets") or []], "auto-cbdr")
+                                   [t["price"] for t in sig.get("targets") or []], "auto-cbdr",
+                                   council_go=bool(cg.get("pass")))      # a forced card is not labelled council GO
         try:
             await wa_send(card.replace("*", "").replace("`", ""))
         except Exception:

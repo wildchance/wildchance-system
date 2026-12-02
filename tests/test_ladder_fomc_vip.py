@@ -140,7 +140,8 @@ def test_every_engine_that_posts_a_council_card_sends_its_ladder():
     from services import session_trader, sniper, zconfluence
     for mod, engine in ((session_trader, "asia-london"), (zconfluence, "z-setup"), (autoalert, "auto-cbdr")):
         src = inspect.getsource(mod)
-        assert f'signal_ladder.follow(' in src and f'"{engine}")' in src, engine
+        i = src.find("signal_ladder.follow(")
+        assert i >= 0 and f'"{engine}"' in src[i:i + 400], engine
     assert "signal_ladder.safe_send(" in inspect.getsource(sniper)
 
 
@@ -173,3 +174,14 @@ def test_ladder_command_finds_any_engine_with_its_own_key(monkeypatch):
     monkeypatch.setattr(signal_ladder, "send", send)
     assert "Ladder sent" in _run(hh._ladder_text(["GBPUSD"]))
     assert sent == [("asia-london · council GO", "asia-london:GBP/USD:SELL:1.30197")]
+
+
+def test_forced_card_ladder_is_not_labelled_council_go(monkeypatch):
+    calls = []
+
+    async def safe_send(*a, **k):
+        calls.append(a[5])
+        return {"sent": True}
+    monkeypatch.setattr(signal_ladder, "safe_send", safe_send)
+    _run(signal_ladder.follow("EUR/USD", "SELL", 1.09, 1.10, [1.08], "auto-cbdr", council_go=False))
+    assert calls == ["auto-cbdr · owner override (council did not pass)"]
