@@ -88,7 +88,7 @@ async def build() -> Dict:
         lines.append("📡 Signal cards: unavailable")
     try:
         from services import case_library as cl, council as cn, signal_tracker as stk
-        cases = [c for c in await cl.all_cases() if c.get("source") == "live"] + await stk.scoring_cases()
+        cases = cl.per_trade(await cl.all_cases()) + await stk.scoring_cases()             # one vote per trade
         lines += agent_lines(cn.agent_scores(cases))
     except Exception:
         lines.append("🏛 Council agents: unavailable")

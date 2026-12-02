@@ -28,11 +28,7 @@ async def _agent_scores() -> Optional[Dict]:
     try:
         from services import case_library as cl
         from services import council as cn
-        seen, live = set(), []
-        for c in await cl.all_cases():
-            if c.get("source") == "live" and c.get("case_id") not in seen:
-                seen.add(c.get("case_id"))
-                live.append(c)
+        live = cl.per_trade(await cl.all_cases())                    # one vote per trade
         from services import signal_tracker
         _scores.update(t=time.time(), v=cn.agent_scores(live + await signal_tracker.scoring_cases()))
     except Exception:
