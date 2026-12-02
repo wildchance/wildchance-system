@@ -173,3 +173,14 @@ def test_ladder_command_finds_any_engine_with_its_own_key(monkeypatch):
     monkeypatch.setattr(signal_ladder, "send", send)
     assert "Ladder sent" in _run(hh._ladder_text(["GBPUSD"]))
     assert sent == [("asia-london · council GO", "asia-london:GBP/USD:SELL:1.30197")]
+
+
+def test_forced_card_ladder_is_not_labelled_council_go(monkeypatch):
+    calls = []
+
+    async def safe_send(*a, **k):
+        calls.append(a[5])
+        return {"sent": True}
+    monkeypatch.setattr(signal_ladder, "safe_send", safe_send)
+    _run(signal_ladder.follow("EUR/USD", "SELL", 1.09, 1.10, [1.08], "auto-cbdr", council_go=False))
+    assert calls == ["auto-cbdr · owner override (council did not pass)"]
