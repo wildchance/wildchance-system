@@ -138,6 +138,16 @@ async def send(symbol: str, side: str, entry: float, stop: float, targets: List[
     return {"sent": bool(out.get("group") or out.get("owner")), **out}
 
 
+async def follow(symbol: str, side: str, entry: float, stop: float, targets: List[Optional[float]], engine: str) -> Dict:
+    """The ladder that follows ANY council-approved card an engine posts to the group (sniper, asia-london,
+    z-setup, auto-cbdr …): group + the owner's export copy, once per engine + market + side + entry."""
+    tps = [t for t in targets or [] if t is not None]
+    if not tps:
+        return {"sent": False, "reason": "no targets"}
+    return await safe_send(symbol, side, entry, stop, tps, f"{engine} · council GO", council=True,
+                           key=f"{engine}:{symbol}:{side}:{entry}")
+
+
 async def safe_send(*a, **k) -> Dict:
     """Never let a ladder failure break the caller (sniper, trackers)."""
     try:

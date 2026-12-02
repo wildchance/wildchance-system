@@ -269,6 +269,9 @@ async def run_one(symbol: str, notify: bool = False, now: Optional[dt.datetime] 
                 await signal_tracker.record(symbol, side, s["entry"], s["stop"],
                                             [t["price"] for t in s["targets"]], "asia-london",
                                             votes=cg.get("votes"))
+                from services import signal_ladder                 # the copier ladder follows the card
+                await signal_ladder.follow(symbol, side, s["entry"], s["stop"],
+                                           [t["price"] for t in s["targets"]], "asia-london")
     return out
 
 

@@ -99,6 +99,9 @@ async def confluence_alerts(min_confidence: int = Query(None),
         await signal_tracker.record(pair, side, sig["entry"], sig["stop_loss"],
                                     [t["price"] for t in sig.get("targets") or []], "auto-cbdr",
                                     votes=cg.get("votes"))
+        from services import signal_ladder                         # the copier ladder follows the card
+        await signal_ladder.follow(pair, side, sig["entry"], sig["stop_loss"],
+                                   [t["price"] for t in sig.get("targets") or []], "auto-cbdr")
         try:
             await wa_send(card.replace("*", "").replace("`", ""))
         except Exception:
