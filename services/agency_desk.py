@@ -20,6 +20,7 @@ How it stays out of the trade path:
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import json
 import os
@@ -235,7 +236,9 @@ async def run(symbols: Optional[List[str]] = None, notify: bool = False) -> Dict
     done = {}
     for sym in symbols or SYMBOLS:
         data = await packet(sym)
-        seats = {s: await ask_seat(s, data) for s in seats_for(sym)}
+        names = list(seats_for(sym))                        # the seats answer side by side, not in turn
+        answers = await asyncio.gather(*[ask_seat(s, data) for s in names], return_exceptions=True)
+        seats = {s: (a if not isinstance(a, Exception) else None) for s, a in zip(names, answers)}
         if not any(seats.values()):
             done[sym] = {"ok": False, "reason": "no seat answered (AI down?) — previous view kept"}
             continue

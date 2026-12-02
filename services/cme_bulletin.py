@@ -220,20 +220,31 @@ async def refresh(max_days: int = 45) -> Dict:
             "put_call_ratio": chain.get("put_call_ratio"), "errors": errors}
 
 
+_blocked = {"until": 0.0}
+BLOCK_BACKOFF_S = 6 * 3600
+
+
 async def _fetch_pdf(url: str) -> Optional[bytes]:
-    """Plain request for the public file; a refusal is respected (no work-arounds)."""
+    """Plain request for the public file; a refusal is respected (no work-arounds). After a refusal or a
+    timeout the downloads pause for 6 h — CME blocks Render, and ten 60-second waits made the refresh job
+    run past 120 s. The uploaded PDFs in data/cme/ are used meanwhile."""
     import time as _t
     import httpx
     from services.data_feeds import record
+    if _t.time() < _blocked["until"]:
+        return None
     t0 = _t.time()
     try:
-        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
+        async with httpx.AsyncClient(timeout=20, follow_redirects=True) as c:
             r = await c.get(url)
         ok = r.status_code == 200 and r.content[:4] == b"%PDF"
         record("cme_bulletin", ok, (_t.time() - t0) * 1000, "" if ok else f"HTTP {r.status_code}")
+        if not ok:
+            _blocked["until"] = _t.time() + BLOCK_BACKOFF_S
         return r.content if ok else None
     except Exception as e:
         record("cme_bulletin", False, err=type(e).__name__)
+        _blocked["until"] = _t.time() + BLOCK_BACKOFF_S
         return None
 
 

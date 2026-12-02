@@ -448,10 +448,10 @@ async def _build() -> dict:
     from services import backtest as bt
     from services.data_feeds import macro_cached
     from services.options_levels import run as opt_run
-    await _safe(ec.ensure_loaded())
-    st = await _safe(fx.strength(), {})
-    rot = await _safe(fx.rotation(), {})
-    rows = await _safe(stk._load(), []) or []
+    # independent lookups side by side (one after another a cold start passed the 20 s slow mark)
+    _, st, rot, rows = await asyncio.gather(_safe(ec.ensure_loaded(), None, 8), _safe(fx.strength(), {}, 10),
+                                            _safe(fx.rotation(), {}, 10), _safe(stk._load(), [], 8))
+    st, rot, rows = st or {}, rot or {}, rows or []
     open_rows = [r for r in rows if r["result"] == "open"]
     from services.ohlc_service import fetch_ohlc_raw
 
