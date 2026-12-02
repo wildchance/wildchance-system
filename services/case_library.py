@@ -85,6 +85,22 @@ async def live_cases(limit: int = 500) -> List[Dict]:
     return out
 
 
+def per_trade(cases: List[Dict]) -> List[Dict]:
+    """ONE case per live trade. live_cases() emits a row per ROLE (range low, extreme 2, TP3 … — 5 to 10 per
+    sniper card) for the role statistics; grading council agents on those rows counts one trade 5–10 times
+    (two losing cards became '15 wrong votes' for every agent that voted for them)."""
+    seen, out = set(), []
+    for c in cases:
+        if c.get("source") != "live":
+            continue
+        k = c.get("case_id")
+        if k is not None and k in seen:
+            continue
+        seen.add(k)
+        out.append(c)
+    return out
+
+
 async def all_cases() -> List[Dict]:
     return load_csv() + await live_cases()
 

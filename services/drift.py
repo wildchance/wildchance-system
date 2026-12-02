@@ -133,7 +133,7 @@ async def run(notify: bool = False) -> Dict:
     items: List[Dict] = []
     try:
         from services import case_library as cl, signal_tracker
-        cases = [c for c in await cl.all_cases() if c.get("source") == "live"] + await signal_tracker.scoring_cases()
+        cases = cl.per_trade(await cl.all_cases()) + await signal_tracker.scoring_cases()   # one vote per trade
         items += agent_drift(cases)
     except Exception:
         pass
