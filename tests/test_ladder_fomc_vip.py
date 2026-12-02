@@ -140,7 +140,8 @@ def test_every_engine_that_posts_a_council_card_sends_its_ladder():
     from services import session_trader, sniper, zconfluence
     for mod, engine in ((session_trader, "asia-london"), (zconfluence, "z-setup"), (autoalert, "auto-cbdr")):
         src = inspect.getsource(mod)
-        assert f'signal_ladder.follow(' in src and f'"{engine}")' in src, engine
+        i = src.find("signal_ladder.follow(")
+        assert i >= 0 and f'"{engine}"' in src[i:i + 400], engine
     assert "signal_ladder.safe_send(" in inspect.getsource(sniper)
 
 
