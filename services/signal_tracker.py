@@ -461,6 +461,20 @@ async def _last_price(symbol: str) -> Optional[float]:
     return None
 
 
+async def tag(sig_id: str, key: str, value) -> bool:
+    """Attach information to a tracked signal (e.g. the currency-trend flag) — never changes its outcome."""
+    try:
+        rows = await _load()
+        for r in rows:
+            if r.get("id") == sig_id:
+                r[key] = value
+                await _save(rows)
+                return True
+    except Exception:
+        pass
+    return False
+
+
 async def record(symbol: str, side: str, entry: float, stop: float, targets: List[float], source: str,
                  pending: Optional[bool] = None, votes: Optional[Dict] = None, hold_h: Optional[float] = None,
                  price: Optional[float] = None, ts: Optional[float] = None) -> Optional[Dict]:
@@ -812,6 +826,11 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
              f"W {s['wins']} / L {s['losses']} / BE {s['breakeven']} · TP hits {s['tp_hits']} · unfilled {s['unfilled']} · "
              f"{s['pips']:+} pips"
              + (f" · win rate {s['win_rate_pct']}%" if s.get("win_rate_pct") is not None else "")]
+    ct = s.get("ccy_trend") or {}
+    if any(v["win"] or v["loss"] for v in ct.values()):
+        lines.append("🧭 Currency-trend flag (closed): " + " · ".join(
+            f"{k} trend {v['win']}W/{v['loss']}L {v['pips']:+} pips" for k, v in ct.items())
+            + " — decides whether it becomes a filter (~30–60 tagged trades)")
     icon = {"open": "🟡", "win": "✅", "loss": "❌", "breakeven": "➖", "unfilled": "⌛", "duplicate": "♊", "void": "🚫"}
     for r in recent[-25:]:
         when = time.strftime("%d %b %H:%M", time.gmtime(r["sent_at"]))
@@ -832,7 +851,8 @@ def review_text(rows: List[Dict], days: int = 14, now: Optional[float] = None) -
                      f"· {state}" + (f" · {hits}" if hits else "")
                      + (f" · {r['pips']:+} pips" if r.get("pips") is not None else "") + f" · {r['source']}"
                      + (" · ✍️ audited" if r.get("manual") else "")
-                     + (" · 🔁 retest held" if r.get("retest_held") else ""))
+                     + (" · 🔁 retest held" if r.get("retest_held") else "")
+                     + (" · ⚠️ against the quote's trend" if (r.get("ccy_trend") or {}).get("against_quote") else ""))
     gaps = [f"{k} {v['bars']} bars ({v['interval']})" for k, v in LAST_CHECK.items()
             if v["bars"] == 0 and now - v["t"] < 3600]
     if gaps:
@@ -862,6 +882,14 @@ def summarise(rows: List[Dict]) -> Dict:
             "closed": len(done), "wins": len(w), "losses": len(l_), "breakeven": len(be),
             "win_rate_pct": round(100 * len(w) / decided, 1) if decided else None,
             "pips": round(sum(r["pips"] or 0 for r in done), 1), "by_source": by_src,
+            # owner's currency-trend rule (flag only): closed results WITH vs AGAINST a currency's trend
+            "ccy_trend": {k: {"win": sum(1 for r in done if (r.get("ccy_trend") or {}).get("against_quote") is flag
+                                         and r["result"] == "win"),
+                              "loss": sum(1 for r in done if (r.get("ccy_trend") or {}).get("against_quote") is flag
+                                          and r["result"] == "loss"),
+                              "pips": round(sum(r["pips"] or 0 for r in done
+                                                if (r.get("ccy_trend") or {}).get("against_quote") is flag), 1)}
+                          for k, flag in (("with", False), ("against", True))},
             # forward record of the owner's "TP1 → retest held → continue" pattern: did the next TP follow?
             "retests": {"held": sum(1 for r in rows if r.get("retest_held")),
                         "next_tp": sum(1 for r in rows if r.get("retest_held") and any(

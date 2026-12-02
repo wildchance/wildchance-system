@@ -315,6 +315,8 @@ def card(sym: str, s: Dict) -> str:
     if s.get("council"):
         from services.council import summary
         lines.append(summary(s["council"]))
+    if s.get("ccy_trend") and s["ccy_trend"].get("line"):
+        lines.append(s["ccy_trend"]["line"])
     try:
         from propfirm.target_lots import card_lines
         lines += card_lines(sym, s["entry"], s["stop"], s["targets"])
@@ -563,6 +565,8 @@ async def scan(symbols: Optional[List[str]] = None, notify: bool = False) -> Dic
                         await _rg.risk_for(sym)                        # sizes the lot ladder on the card
                     except Exception:
                         pass
+                    from services import ccy_trend
+                    row["ccy_trend"] = await ccy_trend.for_trade(sym, side)   # flag only (owner's trend rule)
                     promoted = f"{sym}:{side}:{dt.date.today()}" in _held
                     text = ("⬆️ *PROMOTED* — held earlier, now 4 agents agree\n" if promoted else "") + card(sym, row)
                     if await alert_once(key, text, ttl_hours=24):
@@ -570,8 +574,11 @@ async def scan(symbols: Optional[List[str]] = None, notify: bool = False) -> Dic
                         sent.append(sym)
                         from services import signal_tracker
                         hold = {"swing": 14 * 24, "position": 30 * 24}.get(row.get("trade_type"), 72)
-                        await signal_tracker.record(sym, side, row["entry"], row["stop"],
-                                                    [t["price"] for t in row["targets"]], "sniper", hold_h=hold)
+                        rec = await signal_tracker.record(sym, side, row["entry"], row["stop"],
+                                                          [t["price"] for t in row["targets"]], "sniper", hold_h=hold)
+                        if rec is not None and row.get("ccy_trend"):
+                            await signal_tracker.tag(rec["id"], "ccy_trend", {k: v for k, v in row["ccy_trend"].items()
+                                                                              if k != "line"})
                         from services import signal_ladder               # the copier ladder follows the card
                         await signal_ladder.safe_send(sym, side, row["entry"], row["stop"],
                                                       [t["price"] for t in row["targets"]], "sniper · council GO",
