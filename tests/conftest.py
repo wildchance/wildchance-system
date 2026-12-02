@@ -68,6 +68,7 @@ def _calendar_backoff_reset(monkeypatch):
 def _terminal_build_cache_reset():
     from routes import terminal
     terminal._build_cache.clear()
+    terminal._yearly_cache.clear()
     terminal._build_lock = None                    # a Lock binds to one event loop; tests make many
     yield
     terminal._build_cache.clear()

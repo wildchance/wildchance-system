@@ -1368,13 +1368,16 @@ async def _ladder_text(args):
     else:
         want = sym.replace("/", "")
         rows = [r for r in await signal_tracker._load() if str(r.get("symbol", "")).replace("/", "").upper() == want
-                and r.get("result") != "void"
-                and str(r.get("source", "")).startswith("sniper")]
+                and r.get("result") not in ("void", "duplicate")]
         if not rows:
-            return f"No tracked sniper signal on {sym} — send the levels: {usage}"
+            return f"No tracked signal on {sym} — send the levels: {usage}"
         r = max(rows, key=lambda x: x["sent_at"])
-        side, entry, stop, tps, src = r["side"], r["entry"], r["stop"], list(r["targets"]), "sniper · council GO"
-    res = await signal_ladder.send(sym, side, entry, stop, tps, src, council=True, key=f"sniper:{sym}:{side}:{entry}")
+        engine = str(r.get("source") or "sniper").split("+")[0]
+        side, entry, stop, tps = r["side"], r["entry"], r["stop"], [t for t in r["targets"] if t is not None]
+        src = f"{engine} · council GO"
+    engine = locals().get("engine") or "manual"
+    res = await signal_ladder.send(sym, side, entry, stop, tps, src, council=True,
+                                   key=f"{engine}:{sym}:{side}:{entry}")     # same key as the automatic ladder
     if not res.get("sent"):
         return f"⚠️ Ladder not sent: {res.get('reason') or res}"
     return (f"🪜 Ladder sent: {side} {sym} @ {entry:g} · SL {stop:g} · TPs {', '.join(f'{t:g}' for t in tps)} — "

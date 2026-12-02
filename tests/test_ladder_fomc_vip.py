@@ -132,3 +132,44 @@ def test_ladder_command_matches_with_or_without_slash(monkeypatch):
     monkeypatch.setattr(signal_tracker, "_load", load)
     monkeypatch.setattr(signal_ladder, "send", send)
     assert "Ladder sent" in _run(hh._ladder_text(["CAD/CHF"])) and sent
+
+
+def test_every_engine_that_posts_a_council_card_sends_its_ladder():
+    import inspect
+    from routes import autoalert
+    from services import session_trader, sniper, zconfluence
+    for mod, engine in ((session_trader, "asia-london"), (zconfluence, "z-setup"), (autoalert, "auto-cbdr")):
+        src = inspect.getsource(mod)
+        assert f'signal_ladder.follow(' in src and f'"{engine}")' in src, engine
+    assert "signal_ladder.safe_send(" in inspect.getsource(sniper)
+
+
+def test_follow_drops_empty_targets_and_keys_per_engine(monkeypatch):
+    calls = []
+
+    async def safe_send(*a, **k):
+        calls.append((a, k))
+        return {"sent": True}
+    monkeypatch.setattr(signal_ladder, "safe_send", safe_send)
+    _run(signal_ladder.follow("GBP/USD", "SELL", 1.30197, 1.30297, [1.30106, 1.29959, None], "asia-london"))
+    a, k = calls[0]
+    assert a[4] == [1.30106, 1.29959] and k["council"] and k["key"] == "asia-london:GBP/USD:SELL:1.30197"
+    assert not _run(signal_ladder.follow("GBP/USD", "SELL", 1.3, 1.31, [None], "z-setup"))["sent"]
+
+
+def test_ladder_command_finds_any_engine_with_its_own_key(monkeypatch):
+    from handlers import hub_handler as hh
+    from services import signal_tracker
+    sent = []
+
+    async def load():
+        return [{"symbol": "GBP/USD", "side": "SELL", "entry": 1.30197, "stop": 1.30297,
+                 "targets": [1.30106, 1.29959, 1.2938], "source": "asia-london", "result": "open", "sent_at": 1}]
+
+    async def send(sym, side, e, sl, tps, src, council, key, note=None):
+        sent.append((src, key))
+        return {"sent": True, "group": True, "owner": True}
+    monkeypatch.setattr(signal_tracker, "_load", load)
+    monkeypatch.setattr(signal_ladder, "send", send)
+    assert "Ladder sent" in _run(hh._ladder_text(["GBPUSD"]))
+    assert sent == [("asia-london · council GO", "asia-london:GBP/USD:SELL:1.30197")]

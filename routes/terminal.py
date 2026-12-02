@@ -286,18 +286,29 @@ def yc_runner(symbol: str, year: int, peak: dict):
         return None
 
 
+YEARLY_TTL_S = 600
+_yearly_cache: dict = {}
+
+
 async def yearly_data(tf: str = "1week") -> dict:
+    """Yearly CBDR desk. The per-market analyses run side by side and the page is cached 10 min — one after
+    another they took > 20 s (slow_request GET /terminal/yearly/data)."""
     from routes.yearly import DEFAULT
     from services import yearly_cbdr as yc
     tf = "1day" if tf == "1day" else "1week"
+    hit = _yearly_cache.get(tf)
+    if hit and time.time() - hit[0] < YEARLY_TTL_S:
+        return hit[1]
     try:
         from services import zone_watch
         touches = await zone_watch.recent()
     except Exception:
         touches = []
     tiles = []
-    for s in [x.strip() for x in DEFAULT.split(",")]:
-        r = await _safe(yc.run(s), {}) or {}
+    syms = [x.strip() for x in DEFAULT.split(",")]
+    runs = await asyncio.gather(*[_safe(yc.run(s), {}, 15) for s in syms])
+    for s, r in zip(syms, runs):
+        r = r or {}
         daily = yc.cached_daily(s)
         radar = None
         try:
@@ -307,7 +318,9 @@ async def yearly_data(tf: str = "1week") -> dict:
             pass
         if r.get("ok") and daily:
             tiles.append(yearly_tile(r, daily, tf, [t for t in touches if t.get("symbol") == s], radar))
-    return {"tf": tf, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "tiles": tiles}
+    out = {"tf": tf, "as_of": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), "tiles": tiles}
+    _yearly_cache[tf] = (time.time(), out)
+    return out
 
 
 @router.get("/yearly/data")
