@@ -20,7 +20,10 @@ _SEM = asyncio.Semaphore(2)          # stay well inside NVIDIA's free rate limit
 
 async def _one(sym: str, force: bool):
     async with _SEM:
-        return await ai.score(sym, force)
+        try:                                             # one slow model call must not hold the whole scan
+            return await asyncio.wait_for(ai.score(sym, force), timeout=45)
+        except asyncio.TimeoutError:
+            return {"symbol": sym, "ok": False, "reason": "AI timed out (45 s) — kept the last read"}
 
 
 @router.get("/scan")
@@ -30,9 +33,8 @@ async def scan(force: bool = Query(False)):
     from services import market_sentiment as ms, polymarket_service as pm
     from wildchance import wildchance_scraper as wc
     syms = [display(s) for s in universe()]
-    rows = await asyncio.gather(*(_one(s, force) for s in syms))
-    poly = await pm.fetch()
-    await asyncio.to_thread(wc.fetch_retail)
+    rows, poly, _ = await asyncio.gather(asyncio.gather(*(_one(s, force) for s in syms)), pm.fetch(),
+                                         asyncio.to_thread(wc.fetch_retail))
     return {"auto_bias": ai.AUTO_BIAS, "model": ai.NVIDIA_MODEL,
             "polymarket": {k: poly[k] for k in ("ok", "relevant", "used", "as_of")},
             "retail": wc.retail_status(),
