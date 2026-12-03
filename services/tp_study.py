@@ -28,13 +28,23 @@ VOL_N = 40
 
 
 def sigma_daily(closes: Sequence[float], n: int = VOL_N) -> Optional[float]:
-    """Stdev of daily log returns over the last n closes."""
+    """Stdev of daily log returns over the last n closes, after dropping GLITCH returns (> 6 × the median absolute
+    deviation from the median). Clean data gives the usual stdev; one bad print (a wrong source / a mis-scaled bar)
+    no longer blows it up — on 3 Dec 2026 NZD/JPY's σ read ≈ 2.6 % instead of ≈ 0.6 % and the sniper's TP3
+    landed at 94.58 (61R from 86.92)."""
     c = [x for x in closes[-(n + 1):] if x and x > 0]
     if len(c) < 10:
         return None
     r = [math.log(b / a) for a, b in zip(c, c[1:])]
+    srt = sorted(r)
+    med = srt[len(srt) // 2]
+    mad = sorted(abs(x - med) for x in r)[len(r) // 2]
+    if mad > 0:
+        r = [x for x in r if abs(x - med) <= 6 * mad]
+    if len(r) < 2:
+        return None
     m = sum(r) / len(r)
-    return math.sqrt(sum((x - m) ** 2 for x in r) / (len(r) - 1)) if len(r) > 1 else None
+    return math.sqrt(sum((x - m) ** 2 for x in r) / (len(r) - 1))
 
 
 def excursion_study(bars: Sequence[Tuple], horizon: int = 5, ks: Sequence[float] = KS,
@@ -112,6 +122,9 @@ async def study(symbol: str, horizon: int = 5) -> Optional[Dict]:
     return res
 
 
+TP3_MAX_R = 6.0          # a swing TP3 beyond 6R means bad volatility data, not a target — dropped (TP1 / TP2 stay)
+
+
 def ladder(side: str, entry: float, stop: float, unit: Optional[float], best_k: Optional[float],
            structure: Sequence[Dict] = (), cap_price: Optional[float] = None) -> Dict:
     """TP1 1R · TP2 2R · TP3 in the 1σ–2σ sweet spot (a structural level there if one
@@ -140,7 +153,8 @@ def ladder(side: str, entry: float, stop: float, unit: Optional[float], best_k: 
             p, why = s["price"], f"sweet spot · {s.get('level', 'structure')}"
         else:
             p, why = entry + sgn * (best_k or 1.5) * unit, f"sweet spot {best_k or 1.5:g}σ"
-        if within_cap(p) and abs(p - entry) > 2 * risk * 1.02:
-            out.append({"name": "TP3", "price": p, "rr": round(abs(p - entry) / risk, 2), "level": why})
+        rr3 = abs(p - entry) / risk
+        if within_cap(p) and rr3 > 2 * 1.02 and rr3 <= TP3_MAX_R:      # never a 61R "target"
+            out.append({"name": "TP3", "price": p, "rr": round(rr3, 2), "level": why})
     return {"targets": out, "hold": None if out else "no target inside the realistic cap",
             "sweet_zone": [entry + sgn * unit, entry + sgn * 2 * unit] if unit else None}
