@@ -66,6 +66,18 @@ def turtle_forward(paper_state: Dict) -> Dict:
     return {"closed": closed, "open": opens, "rs": [r for r in (london_r(t) for t in closed) if r is not None]}
 
 
+# ── 5. BTC Monday range breakout (paper `btc_monday_bo`) — forward-tracked, NOT promoted ─────────────
+# Re-test 3 Dec 2026 (scripts/paper_retest.py, Binance 30m, live code): 128 trades · PF 0.83 overall;
+# Aug 2020 – Apr 2025 PF 0.62 (−87 %); May 2025 → PF 2.46 (+39 %), 2026 PF 4.25 — a BTC down-trend year.
+# Too regime-dependent for live money: same audit as the gold leads (60 graded, mean R > 0, t ≥ 2).
+def btc_forward(paper_state: Dict) -> Dict:
+    st = paper_state.get("btc_monday_bo") or {}
+    fwd = lambda t: t["opened"][:10] >= FORWARD_START and t.get("stop") is not None  # noqa: E731
+    closed = [t for t in st.get("closed") or [] if fwd(t)]
+    opens = [t for t in st.get("open_trades") or [] if fwd(t)]
+    return {"closed": closed, "open": opens, "rs": [r for r in (london_r(t) for t in closed) if r is not None]}
+
+
 # ── 4. Gold / silver 20-day correlation breakdown (docs/research/GOLD_SILVER_DIVERGENCE.md) ────────
 # 20-day daily-return correlation < 0.5 → gold's 20-day trend reversed over the next 20 days 74 % of the time
 # in the research (23 OVERLAPPING samples, base 48 %). Counted per independent EPISODE (this replay, Yahoo
@@ -240,6 +252,13 @@ def text(rep: Dict) -> str:
             e = gs["open"]
             lines.append(f"   ⏳ episode {e['date']}: gold {e['gold']:,.2f}, prior 20-day trend "
                          f"{'UP' if e['prior_trend'] > 0 else 'DOWN'} → watching for a reversal by ~{CORR_N} sessions")
+    sb5 = rep.get("score_btc") or scoreboard([])
+    lines.append(f"5) BTC Monday breakout (paper, not promoted): {sb5['status']}"
+                 + (f" · {sb5['win_pct']}% win" if sb5["graded"] else "")
+                 + " · history: PF 0.62 in 2020-25, PF 2.46 since — regime-dependent")
+    for t in (rep.get("btc") or {}).get("open", []):
+        lines.append(f"   ⏳ {'LONG' if t['side'] > 0 else 'SHORT'} @ {t['entry']:,.2f} · stop {t['stop']:,.2f}"
+                     + (f" · target {t['target']:,.2f}" if t.get("target") else ""))
     lines.append("Cards for TP hits go to your private chat only. Nothing reaches the council or the EA.")
     return "\n".join(lines)
 
@@ -272,6 +291,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     paper, _ = await data_store.get(paper_strats.KEY)
     lo = london_forward(dict(paper or {}))
     tu = turtle_forward(dict(paper or {}))
+    bt = btc_forward(dict(paper or {}))
     bars = await _gold_daily()
     yr = yearly_trades(bars, today) if bars else []
     news, cards = [], []
@@ -323,6 +343,17 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
             ladders.append(("XAU/USD", "BUY" if t["side"] > 0 else "SELL", t["entry"], t["stop"],
                             [t["entry"] + t["side"] * k * rk for k in (1, 2)], "Gold turtle soup (trend DOWN)",
                             f"gold:tur:{t['id']}"))
+    for t in bt["open"] + bt["closed"]:
+        side = "BUY" if t["side"] > 0 else "SELL"
+        if claim(f"btc:{t['id']}:open"):
+            rk = abs(t["entry"] - t["stop"])
+            tps = [t["entry"] + t["side"] * rk] + ([t["target"]] if t.get("target") else [])
+            ladders.append(("BTC/USD", side, t["entry"], t["stop"], tps, "BTC Monday breakout (paper, under review)",
+                            f"btc:mon:{t['id']}"))
+        if t.get("exit") is not None and claim(f"btc:{t['id']}:closed"):
+            news.append(f"📏 BTC Monday breakout {side} closed {london_r(t):+}R ({t['pnl_pct']:+.2f}%) — {t['why']}")
+            if (london_r(t) or 0) >= 1:
+                cards.append(("BTC/USD", side, t["entry"], t["exit"], f"₿ BTC Monday breakout (shadow) — closed {london_r(t):+}R"))
     for t in tu["closed"]:
         if claim(f"tur:{t['id']}:closed"):
             news.append(f"📏 Gold turtle (trend DOWN) {'LONG' if t['side'] > 0 else 'SHORT'} closed {london_r(t):+}R — {t['why']}")
@@ -353,6 +384,7 @@ async def run(notify: bool = False, today: Optional[dt.date] = None) -> Dict:
     await data_store.put(KEY, st)
     rep = {"asof": today.isoformat(), "london": lo, "yearly": yr, "score_london": scoreboard(lo["rs"]),
            "score_yearly": scoreboard(yr_rs), "turtle": tu, "score_turtle": scoreboard(tu["rs"]), "gs": gs,
+           "btc": bt, "score_btc": scoreboard(bt["rs"]),
            "news": news}
     rep["text"] = text(rep)
     if notify and news:

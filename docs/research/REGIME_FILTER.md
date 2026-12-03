@@ -67,3 +67,22 @@ CBDR card for the anchors still alive.
 - **Fed-policy filter** (`services/fed_policy.py`, `/fed`, `/ops/fed-policy`): shown on every FX yearly-zone card.
   - A break against a Fed change of the last 90 days reached the next level 27 % of the time, vs 55 % in calm policy (lead).
   - Today: the 16 Sep hike is active until 15 Dec, so the 9 Dec FOMC matters.
+
+---
+
+## Re-test with the LIVE code, 3 Dec 2026 (`scripts/paper_retest.py`)
+Binance 30m, Aug 2020 → 3 Dec 2026. PAXG for gold, BTCUSDT for BTC. The paper engine's own functions and regime tags are used.
+
+| strategy | all | Aug 2020 – Apr 2025 | May 2025 – Nov 2026 |
+|---|---|---|---|
+| Gold London breakout, all days | 1,170 · 43 % · PF 0.87 | PF 0.76 (t −3.3) | PF 1.16 |
+| **London breakout, HIGH-vol only** | **144 · 43 % · PF 1.01** | PF 0.93 | PF 1.05 |
+| Gold turtle soup, all | 133 · PF 1.09 | PF 0.91 | PF 1.63 |
+| **Turtle soup, trend DOWN only** | **40 · 50 % · PF 2.01** | PF 1.71 | PF 2.63 |
+| BTC Monday breakout | 128 · PF 0.83 (−43 %) | PF 0.62 (−87 %) | PF 2.46 (+39 %) |
+
+- **London HIGH-vol: the lead does not reproduce.** The earlier 118 · 60 % · PF 1.79 does not come out of the live code on this data; with the live vol tag it is ≈ break-even. It stays forward-tracked (that record settles it), but it is no longer called a lead. The labels in the cards and `/paper` now say so.
+- **Turtle DOWN reproduces** (40 · PF 2.01, both halves positive). Still thin.
+- **BTC Monday breakout is not promoted.**
+  - It made its money in 2020, 2025 and 2026 (2026 PF 4.25: a BTC down-trend year, all shorts) and lost −94 % over 2021–22.
+  - It is added to the gold forward desk as section 5: owner-only "under review" ladders, R grading, and council review at 60 graded trades.

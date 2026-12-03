@@ -166,15 +166,18 @@ def btc_monday_bo(bars: List[Dict], daily_hist: Optional[List[Dict]] = None) -> 
                 elif pos:
                     s, e, t0, stp = pos
                     if (s > 0 and b["l"] <= stp) or (s < 0 and b["h"] >= stp):
-                        out.append(_trade(s, e, t0, stp, b["t"], "stop: other side of Monday")); done = True; break
+                        out.append(_trade(s, e, t0, stp, b["t"], "stop: other side of Monday", stop=stp, target=tgt))
+                        done = True; break
                     if tgt and s * (tgt - e) > 0 and ((s > 0 and b["h"] >= tgt) or (s < 0 and b["l"] <= tgt)):
-                        out.append(_trade(s, e, t0, tgt, b["t"], "target: Sunday CBDR +2 SD")); done = True; break
+                        out.append(_trade(s, e, t0, tgt, b["t"], "target: Sunday CBDR +2 SD", stop=stp, target=tgt))
+                        done = True; break
                     if keys[j].weekday() == 4 and b["t"].hour >= 16:
-                        out.append(_trade(s, e, t0, b["c"], b["t"], "Friday 16:00")); done = True; break
+                        out.append(_trade(s, e, t0, b["c"], b["t"], "Friday 16:00", stop=stp, target=tgt))
+                        done = True; break
             if done:
                 break
         if pos and not done:
-            out.append(_trade(pos[0], pos[1], pos[2], None, None, "open"))
+            out.append(_trade(pos[0], pos[1], pos[2], None, None, "open", stop=pos[3], target=tgt))
     return out
 
 
@@ -184,17 +187,20 @@ STRATS: Dict[str, Dict] = {
                        "oos": "Aug 2020–Apr 2025: 644 · 44 % · −0.05 % · PF 0.84",
                        # regime lead (docs/research/REGIME_FILTER.md): HIGH vol cone 2020–26 → 118 · 60 % ·
                        # +0.20 % · PF 1.79, positive every year; t 2.48 < 2.61 luck bar → shadow-tracked only
-                       "filter": {"vol": "HIGH", "note": "2020–26: 118 · 60 % · PF 1.79 (lead, not proven)"},
+                       # RE-TEST 3 Dec 2026 with this live code (scripts/paper_retest.py, Binance 30m): HIGH-vol
+                       # 144 · 43 % · PF 1.01 — the 118 · 60 % · PF 1.79 above does NOT reproduce
+                       "filter": {"vol": "HIGH", "note": "re-test 3 Dec: 144 · 43 % · PF 1.01 — no edge (old 1.79 not reproduced)"},
                        "daily_n": 300},
     "gold_turtle": {"fn": gold_turtle, "symbol": "XAUUSD", "title": "Gold weekly turtle soup",
                     "backtest": "27 · 52 % · +0.79 % · PF 2.45",
                     "oos": "Aug 2020–Apr 2025: 111 · 32 % · −0.02 % · PF 0.97",
                     # regime lead (docs/research/REGIME_FILTER.md): gold daily trend DOWN (close < SMA20 < SMA60)
                     # → 40 · PF 2.10 (2020–26), positive before and after Apr 2025; t 1.76 → shadow-tracked only
-                    "filter": {"trend": "DOWN", "note": "2020–26: 40 · PF 2.10 (lead, too thin)"}, "daily_n": 120},
+                    "filter": {"trend": "DOWN", "note": "re-test 3 Dec: 40 · 50 % · PF 2.01, both halves positive (lead, thin)"},
+                    "daily_n": 120},
     "btc_monday_bo": {"fn": btc_monday_bo, "symbol": "BTCUSD", "title": "BTC Monday range breakout (trend)",
                       "backtest": "18 · 83 % · +1.98 % · PF 3.87 (TP Sunday CBDR +2 SD)",
-                      "oos": "Aug 2020–Oct 2025: 104 · 47 % · −0.83 % · PF 0.64"},
+                      "oos": "re-test 3 Dec: 2020-08→2025-04 94 · PF 0.62 (−87 %); 2025-05→ 33 · PF 2.46 — regime-dependent"},
 }
 
 
