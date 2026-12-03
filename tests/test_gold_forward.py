@@ -144,3 +144,13 @@ def test_a_look_without_notify_does_not_swallow_alerts(monkeypatch):
         assert real["news"] == look["news"] and store[gf.KEY]["claimed"]  # the scheduled run still announces
     finally:
         loop.close()
+
+
+def test_btc_forward_counts_only_forward_trades_with_a_stop():
+    st = {"btc_monday_bo": {"closed": [
+        {"id": "a", "opened": "2026-12-03T04:00", "side": -1, "entry": 57451.34, "stop": 60650.0, "target": 54959.76,
+         "exit": 54959.76, "pnl_pct": 4.30},
+        {"id": "b", "opened": "2026-11-24T04:00", "side": -1, "entry": 1.0, "stop": 2.0, "exit": 0.5, "pnl_pct": 1.0},
+        {"id": "c", "opened": "2026-12-04T04:00", "side": -1, "entry": 1.0, "exit": 0.5, "pnl_pct": 1.0}]}}
+    f = gf.btc_forward(st)
+    assert [t["id"] for t in f["closed"]] == ["a"] and f["rs"] == [0.78]
