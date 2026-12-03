@@ -10,9 +10,14 @@ since it first appeared:
            a zone closed through)
 
 Hourly (cron, after zone_watch): new 1-hour candles (EA bars → free pool; never TwelveData)
-update every status. Alerts (owner Telegram, once per level):
+update every status. Alerts (owner Telegram, once each):
   • APPROACH — price within APPROACH_ATR × daily ATR of a FRESH level: first test coming
   • WALLS UPDATED — a new bulletin moved the dealer walls: which are new / gone
+  options watch (dealer walls):
+  • FIRST TEST — a fresh wall traded into for the first time (+ the next wall beyond)
+  • BREAK — an hourly close beyond a ceiling / floor (+ the next wall, or "open air")
+  • PIN MAGNET — ≤ 2 days to the walls' expiry and price ≤ 0.5 ATR from the pin
+  • OUTSIZED MOVE — ≥ 1.5 ATR in 24 h, with where price now sits between floor and ceiling
 Each alert carries the agency desk's cached AI view; the radar also goes into the desk's
 data packet. Context, not an entry — trades still need a trigger + council GO.
 """
@@ -149,6 +154,85 @@ def nearest_fresh(levels: List[Dict], price: float) -> Dict[str, Optional[Dict]]
     return {"above": above, "below": below}
 
 
+# ── options watch: what the dealer walls are doing, hour by hour ──────────────────────────────
+MOVE_ATR = float(config("RADAR_MOVE_ATR", default="1.5"))       # 24 h move that counts as outsized
+PIN_DAYS, PIN_ATR = 2, 0.5                                        # pin magnet: ≤ 2 days to expiry, ≤ 0.5 ATR away
+_MON = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+
+
+def expiry_of(label: str, today: dt.date) -> Optional[dt.date]:
+    """'25Δ call — ceiling (08 Dec)' → the next 8 Dec on or after ~6 months ago."""
+    import re
+    m = re.search(r"\((\d{1,2}) ([A-Z][a-z]{2})\)", label or "")
+    if not m or m.group(2) not in _MON:
+        return None
+    d = dt.date(today.year, _MON[m.group(2)], int(m.group(1)))
+    return d.replace(year=d.year + 1) if (today - d).days > 180 else d
+
+
+def _fmt(v: float) -> str:
+    return f"{v:,.2f}" if v >= 100 else f"{v:.5f}"
+
+
+def walls_around(lv: List[Dict], price: float) -> Dict[str, Optional[Dict]]:
+    dealer = [x for x in lv if x["source"] == "dealer" and x["kind"] in ("ceiling", "floor")]
+    above = [x for x in dealer if x["price"] > price]
+    below = [x for x in dealer if x["price"] < price]
+    return {"above": min(above, key=lambda x: x["price"]) if above else None,
+            "below": max(below, key=lambda x: x["price"]) if below else None}
+
+
+def options_events(lv: List[Dict], prev: Dict[str, Optional[str]], price: Optional[float], atr: Optional[float],
+                   sst: Dict, today: dt.date, now: float) -> List[str]:
+    """Pure. Dealer-wall events since the last scan: FIRST TEST (fresh → tapped), BREAK (→ broken), PIN magnet into
+    expiry, OUTSIZED 24 h move. Each fires once (transitions / per expiry / per day)."""
+    out: List[str] = []
+    if price is None:
+        return out
+    dist = (lambda x: f" ({abs(x['price'] - price) / atr:.1f} ATR)") if atr else (lambda x: "")
+    dealer = [x for x in lv if x["source"] == "dealer"]
+    for x in dealer:
+        before = prev.get(x["id"])
+        if before == "fresh" and x["status"] == "tapped":
+            beyond = [w for w in dealer if w["kind"] == x["kind"] and
+                      ((x["kind"] == "ceiling" and w["price"] > x["price"]) or (x["kind"] == "floor" and w["price"] < x["price"]))]
+            nxt = (min(beyond, key=lambda w: w["price"]) if x["kind"] == "ceiling" else max(beyond, key=lambda w: w["price"])) if beyond else None
+            out.append(f"🎯 first test of {x['label']} {_fmt(x['price'])} — dealers' "
+                       f"{'supply' if x['kind'] == 'ceiling' else 'demand' if x['kind'] == 'floor' else 'magnet'} level"
+                       + (f"; next {x['kind']}: {nxt['label']} {_fmt(nxt['price'])}{dist(nxt)}" if nxt else ""))
+        if before not in (None, "broken") and x["status"] == "broken" and x["kind"] in ("ceiling", "floor"):
+            up = x["kind"] == "ceiling"
+            beyond = [w for w in dealer if w["kind"] == x["kind"] and ((up and w["price"] > x["price"]) or (not up and w["price"] < x["price"]))]
+            nxt = (min(beyond, key=lambda w: w["price"]) if up else max(beyond, key=lambda w: w["price"])) if beyond else None
+            out.append(f"💥 {x['label']} {_fmt(x['price'])} BROKEN — hourly close {'above' if up else 'below'}"
+                       + (f"; next wall {nxt['label']} {_fmt(nxt['price'])}{dist(nxt)}" if nxt else "; no wall beyond — open air"))
+    pins = [x for x in dealer if "pin" in x["label"].lower() or "pain" in x["label"].lower()]
+    for p in pins:
+        exp = expiry_of(p["label"], today)
+        key = f"{p['price']}:{exp}"
+        if exp and 0 <= (exp - today).days <= PIN_DAYS and atr and abs(price - p["price"]) <= PIN_ATR * atr \
+                and sst.get("pin_alerted") != key:
+            sst["pin_alerted"] = key
+            out.append(f"🧲 pin magnet into the {exp:%d %b} expiry: price {_fmt(price)} is "
+                       f"{abs(price - p['price']) / atr:.1f} ATR from the pin {_fmt(p['price'])} — dealer hedging tends to hold it")
+    hist = [h for h in (sst.get("closes") or []) if now - h[0] <= 26 * 3600]
+    hist.append((now, price))
+    sst["closes"] = hist[-40:]
+    ago = [h for h in hist if now - h[0] >= 22 * 3600]
+    if ago and atr:
+        mv = price - ago[0][1]
+        if abs(mv) >= MOVE_ATR * atr and sst.get("move_day") != today.isoformat():
+            sst["move_day"] = today.isoformat()
+            wa = walls_around(lv, price)
+            where = ""
+            if wa["above"] and wa["below"]:
+                pos = (price - wa["below"]["price"]) / (wa["above"]["price"] - wa["below"]["price"])
+                where = (f" — now {pos:.0%} of the way from {wa['below']['label']} {_fmt(wa['below']['price'])} "
+                         f"to {wa['above']['label']} {_fmt(wa['above']['price'])}")
+            out.append(f"⚡ outsized move: {'+' if mv > 0 else '−'}{abs(mv) / atr:.1f} ATR in 24 h ({_fmt(ago[0][1])} → {_fmt(price)})" + where)
+    return out
+
+
 async def _bars_since(symbol: str, since_t: Optional[str]) -> List[Dict]:
     from services import broker_feed
     from services.price_pool import alt_values
@@ -221,6 +305,7 @@ async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
         pass
     levels = merge(symbol, walls, o.get("asof"), zone_watch.zones(r) if r.get("ok") else [], tol / 3, keys)
     now = time.time()
+    prev = {x["id"]: (state.get(x["id"]) or {}).get("status") for x in levels}     # before this hour's candles
     lv = update(levels, bars, state, now)
     atr = _daily_atr(daily) or _hourly_atr(bars, sst)                    # no yearly bars → ATR from 1h candles
     events: List[str] = []
@@ -228,6 +313,8 @@ async def scan(symbol: str, state: Dict, notify: bool) -> Dict:
     near = approaching(lv, live, atr, state)
     for grp in group_hits([] if warm else near, atr):
         events.append(approach_line(grp))
+    if not warm:
+        events += options_events(lv, prev, live, atr, sst, dt.date.today(), now)
     prev_asof, prev_walls = sst.get("asof"), sst.get("walls") or []
     if walls and o.get("asof") and prev_asof and o["asof"] != prev_asof:
         d = wall_diff(prev_walls, walls)
