@@ -146,6 +146,29 @@ async def _already_posted(key: str) -> bool:
     return False
 
 
+TRADE_KEEP_D = 30
+
+
+def trade_key(symbol: str, side: str, open_price: float, close_price: float) -> str:
+    """One identity per (market, side, entry, exit) — shared by every path that can post a card."""
+    return f"trade:{symbol.upper().replace('/', '')}:{side.upper()}:{round(float(open_price), 5)}:{round(float(close_price), 5)}"
+
+
+async def _claim_trade(key: str) -> bool:
+    """True if this exact trade + exit was already carded (any path, last 30 days); else claims it.
+    The signal tracker (key sig:<id>:tpN) and the sniper's own resolver (key SYMBOL:SIDE:entry:close) both posted
+    the USD/JPY TP1 card on 4 Dec, 5 hours apart — each only knew its own key."""
+    import time as _t
+    from services import data_store
+    seen, _ = await data_store.get("flash_trade_keys")
+    seen = {k: v for k, v in (seen or {}).items() if _t.time() - v < TRADE_KEEP_D * 86400}
+    if key in seen:
+        return True
+    seen[key] = _t.time()
+    await data_store.put("flash_trade_keys", seen)
+    return False
+
+
 async def _copy_to_owner(png: bytes, cap: str, name: str) -> bool:
     """A downloadable copy in the owner's private chat with the bot (the channel blocks saving)."""
     if not COPY_OWNER:
@@ -285,6 +308,8 @@ async def post(symbol: str, side: str, open_price: float, close_price: float,
     key = key or f"{symbol.upper().replace('/', '')}:{side.upper()}:{round(open_price, 4)}:{round(close_price, 4)}"
     async with _post_lock:
         try:
+            if await _claim_trade(trade_key(symbol, side, open_price, close_price)):
+                return {"sent": False, "reason": "this trade's card already went out (another path)"}
             if await _already_posted(key):
                 return {"sent": False, "reason": "duplicate card (already posted)"}
             if await _same_trade_posted(symbol, side, open_price, source):
